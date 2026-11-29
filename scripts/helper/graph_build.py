@@ -23,7 +23,12 @@ DEPENDENCIES = ("IMPORTS", "CALLS_STATIC")
 def is_test(path):
     p = PurePosixPath(path)
     return bool(set(p.parts) & {"test", "tests", "__tests__"} or p.name.startswith("test_")
-                or p.name.endswith(("_test.py", "_test.go", ".test.ts", ".test.js", ".spec.ts", ".spec.js")))
+                or p.name == "tests.rs"  # Rust `mod tests;` split into its own file
+                or p.name.endswith(("_test.py", "_test.go", "_test.rs"))
+                or TEST_SUFFIX.search(p.name))
+
+
+TEST_SUFFIX = re.compile(r"\.(?:test|spec)\.[cm]?[jt]sx?$")
 
 
 # Folders and names that hold built, bundled or third-party code, not project source.

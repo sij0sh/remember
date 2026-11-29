@@ -324,15 +324,37 @@ def reach(row, users):
     return "direct" if users is None or row.get("path") in users else "file_only"
 
 
-def _domain_layer(path):
+def _domain_layer(path, anchor=""):
+    """Domain of ``path`` relative to ``anchor``: the first segment past their shared directories.
+
+    A file directly in the shared directory is its own layer (``cli.py``); repo-root files are ``root``."""
     parts = [p for p in (path or "").split("/") if p]
-    return parts[0] if len(parts) > 1 else "root"
+    base = [p for p in (anchor or "").split("/") if p][:-1]
+    shared = 0
+    while shared < min(len(parts) - 1, len(base)) and parts[shared] == base[shared]:
+        shared += 1
+    rest = parts[shared:]
+    if len(rest) > 1:
+        return rest[0]
+    if shared == len(base):  # same directory as the anchor: its layer
+        return base[-1] if base else "root"
+    return rest[0]
 
 
 def _cross_cutting_siblings(graph, seeds, roots):
-    """Group REFERENCES, CALLS_STATIC and IMPORTS siblings across domains/layers."""
+    """Consumers and manifest-linked files in another domain/layer than the target.
+
+    Incoming IMPORTS/CALLS_STATIC and REFERENCES either way count; outgoing imports are dependencies,
+    already listed, and do not need a matching edit."""
+    target_paths = sorted(p for p in roots if p)
+    anchor = target_paths[0] if target_paths else ""
+    own = {_domain_layer(p, anchor) for p in target_paths}
     siblings = {}
     ref_sources = set()
+
+    def keep(path, node):
+        return path and path not in roots and not node.get("is_test") and _domain_layer(path, anchor) not in own
+
     for edge in graph.body["edges"]:
         pred = edge["predicate"]
         if pred not in ("REFERENCES", "CALLS_STATIC", "IMPORTS"):
@@ -341,15 +363,15 @@ def _cross_cutting_siblings(graph, seeds, roots):
         if pred == "REFERENCES" and dst in seeds:
             ref_sources.add(src)
         other_id, direction = (dst, "out") if src in seeds else (src, "in") if dst in seeds else (None, None)
-        if not other_id or other_id in seeds:
+        if not other_id or other_id in seeds or (direction == "out" and pred != "REFERENCES"):
             continue
         node = graph.nodes.get(other_id) or {}
         path = node.get("path")
-        if not path or path in roots or node.get("is_test"):
+        if not keep(path, node):
             continue
         key = (path, pred, direction)
         if key not in siblings:
-            siblings[key] = {"kind": "cross_cutting_sibling", "path": path, "domain": _domain_layer(path),
+            siblings[key] = {"kind": "cross_cutting_sibling", "path": path, "domain": _domain_layer(path, anchor),
                              "predicate": pred, "direction": direction, "via": "direct_edge",
                              "ref": reference(graph.snapshot, "edges", edge["id"])}
     for edge in graph.body["edges"]:
@@ -362,11 +384,11 @@ def _cross_cutting_siblings(graph, seeds, roots):
         key = (path, "REFERENCES", "manifest_sibling")
         if key not in siblings:
             via_path = (graph.nodes.get(edge["source"]) or {}).get("path")
-            siblings[key] = {"kind": "cross_cutting_sibling", "path": path, "domain": _domain_layer(path),
+            siblings[key] = {"kind": "cross_cutting_sibling", "path": path, "domain": _domain_layer(path, anchor),
                              "predicate": "REFERENCES", "direction": "manifest_sibling",
                              "via": via_path or "manifest",
                              "ref": reference(graph.snapshot, "edges", edge["id"])}
-    return [siblings[k] for k in sorted(siblings, key=lambda k: (_domain_layer(k[0]), k[0], k[1], k[2]))]
+    return [siblings[k] for k in sorted(siblings, key=lambda k: (siblings[k]["domain"], k[0], k[1], k[2]))]
 
 
 def impact(graph, targets, depth=2, max_nodes=1000, seconds=5.0):

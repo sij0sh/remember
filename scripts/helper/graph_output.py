@@ -45,6 +45,22 @@ def project_rows(rows, fields):
     return [{k: row[k] for k in fields if k in row} for row in rows] if fields else list(rows)
 
 
+def _inspect_display(row):
+    """One table view of an inspect row: excerpt/summary in `text`, a test's path in `path`, no lead ids."""
+    row = dict(row)
+    if isinstance(row.get('test'), dict) and 'path' not in row:
+        row['path'] = row['test'].get('path')
+    if row.get('kind') == 'risk_profile':
+        row['text'] = (f"consumers {row.get('possible_consumers', 0)} (direct {row.get('direct_consumers', 0)}), "
+                       f"cross-domain siblings {row.get('cross_cutting_siblings', 0)}, "
+                       f"test candidates {row.get('test_candidates', 0)}")
+    elif row.get('excerpt') and not row.get('text'):
+        row['text'] = row['excerpt']
+    if row.get('section') == 'lead':
+        row.pop('id', None)
+    return row
+
+
 def render_table(output, fields=None):
     rows = output['results']
     # First-appearance order: SQL rows keep their SELECT order, aliases and aggregates included.
@@ -58,6 +74,14 @@ def render_table(output, fields=None):
     elif op == 'investigate':
         wanted = ('section', 'categories', 'excerpt', 'subject', 'paths', 'match_bases', 'ref')
         columns = fields or [k for k in wanted if k in present]
+    elif op == 'inspect':
+        # Pre-flight and lead rows carry their meaning in excerpt/categories; source/graph rows in path/text.
+        rows = [_inspect_display(row) for row in rows]
+        # Only columns some delivered row fills: mixed row kinds would otherwise print mostly blanks.
+        present = list(dict.fromkeys(k for row in rows for k, v in row.items() if v not in (None, '', [], {})))
+        wanted = ('section', 'kind', 'categories', 'relation', 'reach', 'path', 'line', 'predicate',
+                  'direction', 'domain', 'source_manifest', 'id', 'state', 'sha', 'text', 'ref')
+        columns = fields or [k for k in wanted if k in present] or present
     elif op == 'trace':
         wanted = ('section', 'dimension', 'action', 'tool', 'outcome', 'relation', 'paths',
                   'command', 'reason', 'sha', 'boundary_status', 'value', 'subject', 'text')

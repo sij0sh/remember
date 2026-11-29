@@ -242,13 +242,34 @@ def _yaml_path_refs(text, fields):
                     yield number, active_field, val, target, True
 
 
+LIST_VALUE_KEYS = {"path", "file", "test", "target"}
+# Entries no longer in force; their stale paths are history, not broken references.
+INACTIVE = {"retired", "deprecated"}
+
+
+def _inactive_lines(text):
+    """Line numbers that belong to retired/deprecated manifest entries."""
+    blocks = _parse_yaml_blocks(text)
+    lines = set()
+    for i, block in enumerate(blocks):
+        if str(block.get("status") or "").lower() in INACTIVE:
+            end = blocks[i + 1]["line"] if i + 1 < len(blocks) else len(text.splitlines()) + 1
+            lines.update(range(block["line"], end))
+    return lines
+
+
+def _active_refs(text, fields):
+    skip = _inactive_lines(text)
+    yield from (ref for ref in _yaml_path_refs(text, fields) if ref[0] not in skip)
+
+
 def invariants_yaml(path, text):
-    yield from _yaml_path_refs(text or "", {"code_paths", "proven_by"})
+    yield from _active_refs(text or "", {"code_paths", "proven_by"})
 
 
 def workflow_yaml(path, text):
-    yield from _yaml_path_refs(text or "", {"code_paths", "proven_by", "canonical_extension_points",
-                                            "cross_cutting_layers"})
+    yield from _active_refs(text or "", {"code_paths", "proven_by", "canonical_extension_points",
+                                         "cross_cutting_layers"})
 
 
 def flags_json(path, text):
@@ -280,7 +301,7 @@ def _parse_yaml_blocks(text):
     """Lightweight block/item parser for .harness/invariants.yaml and architecture/workflows/*.yaml."""
     items = []
     current = None
-    active_list = None
+    active_list, active_indent = None, 0
     for number, line in enumerate(text.splitlines(), 1):
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
@@ -288,6 +309,14 @@ def _parse_yaml_blocks(text):
         indent = len(line) - len(line.lstrip())
         is_item = stripped.startswith("- ")
         body = stripped[2:].strip() if is_item else stripped
+        if is_item and active_list and indent >= active_indent:
+            # A list value of the open field: `- path` or `- path: x` (also file/test/target), not a new entry.
+            key, sep, rest = body.partition(":")
+            if not sep or key.strip().strip("'\"") in LIST_VALUE_KEYS:
+                val = _strip_yaml_scalar(rest if sep else body)
+                if val and isinstance(current.get(active_list), list):
+                    current[active_list].append(val)
+                continue
         if is_item and ":" in body and indent <= 4:
             if current:
                 items.append(current)
@@ -309,11 +338,7 @@ def _parse_yaml_blocks(text):
                 active_list = None
             else:
                 current.setdefault(key, [])
-                active_list = key
-        elif is_item and active_list:
-            val = _strip_yaml_scalar(body)
-            if val and isinstance(current.get(active_list), list):
-                current[active_list].append(val)
+                active_list, active_indent = key, indent
     if current:
         items.append(current)
     return items
@@ -352,7 +377,8 @@ def contract_matches(files, target_paths):
                     "id": item.get("id") or item.get("name") or posixpath.basename(path),
                     "status": item.get("status"),
                     "severity": item.get("severity"),
-                    "statement": item.get("statement") or item.get("rationale") or item.get("owner"),
+                    "statement": item.get("statement") or item.get("rationale"),
+                    "owner": item.get("owner"),
                     "matched_fields": matched_fields,
                     "historical_scars": scar_list[:5],
                     "cross_cutting_layers": item.get("cross_cutting_layers") or [],

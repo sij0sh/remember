@@ -12,7 +12,7 @@ import json
 import re
 
 from . import error_signatures, graph_build, reconciliation, trace
-from .episode_links import episode_for
+from .episode_links import episode_for, path_tokens
 from .file_observations import read_pairs
 from .investigate import _key, locator, noise
 from .message_segments import prose, visible
@@ -365,6 +365,20 @@ def _is_test_map(nodes):
     return {row["path"]: bool(row.get("is_test")) for row in (nodes or ()) if row.get("path")}
 
 
+# Captured files in these languages are prose or data; editing one is not a production code change.
+NON_CODE = {None, "", "markdown", "json", "jsonl", "yaml", "toml", "text", "csv", "xml", "html", "css"}
+
+
+def _code_map(nodes):
+    return {row["path"]: row.get("language") not in NON_CODE
+            for row in (nodes or ()) if row.get("path") and row.get("kind", "file") == "file"}
+
+
+def _is_production(path, is_test_map, code_map):
+    """A captured, non-test source file; docs, data, gitignored artifacts and paths outside the repo are not."""
+    return bool(path) and code_map.get(path, False) and not _path_is_test(path, is_test_map)
+
+
 def _path_is_test(path, is_test_map):
     if not path:
         return False
@@ -379,6 +393,7 @@ def test_edits_after_failure(target_eps, lookup, edit_hunks, nodes, files, scope
     """Test file edited via edit_hunks after a failed command in the same episode with no production edit."""
     by_id = (lookup or {}).get("by_id", {})
     is_test_map = _is_test_map(nodes)
+    code_map = _code_map(nodes)
     hunks_by_event = {}
     for hunk in edit_hunks or ():
         rec = hunk.get("recording_id")
@@ -398,7 +413,7 @@ def test_edits_after_failure(target_eps, lookup, edit_hunks, nodes, files, scope
         first_fail = min(failed_cmds, key=lambda o: o.get("order") or 0)
         fail_order = first_fail.get("order") or 0
         edits = [op for op in ep.ops if op.get("action") == "file_edit" and op.get("outcome") == "succeeded"]
-        if any(not _path_is_test(_op_path(op), is_test_map) for op in edits):
+        if any(_is_production(_op_path(op), is_test_map, code_map) for op in edits):
             continue
         test_edits = []
         for op in edits:
@@ -445,9 +460,11 @@ def bugfixes_without_test(target_eps, lookup, links, changes, nodes, files, scop
     """Episodes linked via possible_regression that committed production changes without touching any test file."""
     by_id = (lookup or {}).get("by_id", {})
     is_test_map = _is_test_map(nodes)
+    code_map = _code_map(nodes)
     regression_eps = set()
     for link in links or ():
-        if link.get("relation") == "possible_regression":
+        # A link resting only on an error family or version string does not place the regression in code.
+        if link.get("relation") == "possible_regression" and path_tokens(link.get("matched")):
             regression_eps.add(link.get("source"))
             regression_eps.add(link.get("target"))
     by_sha = {}
@@ -465,7 +482,7 @@ def bugfixes_without_test(target_eps, lookup, links, changes, nodes, files, scop
         ep_changes = [c for sha in shas for c in by_sha.get(sha, [])]
         if not ep_changes:
             continue
-        prod_paths = sorted({c["path"] for c in ep_changes if c.get("path") and not _path_is_test(c["path"], is_test_map)})
+        prod_paths = sorted({c["path"] for c in ep_changes if _is_production(c.get("path"), is_test_map, code_map)})
         test_paths = sorted({c["path"] for c in ep_changes if c.get("path") and _path_is_test(c["path"], is_test_map)})
         test_edits = [op for op in ep.ops if op.get("action") == "file_edit" and op.get("outcome") == "succeeded"
                       and _path_is_test(_op_path(op), is_test_map)]

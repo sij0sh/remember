@@ -6,13 +6,14 @@ inputs.
 import argparse
 import copy
 import json
+import posixpath
 import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import (audit_presets, catalog, continuations, delivery, commit_rank, file_observations, graph_cli, investigate,
-               manifest_refs, repo_files, session_show, signals, target_history, trace)
+from . import (audit_presets, catalog, continuations, delivery, commit_rank, episode_links, file_observations, graph_cli,
+               investigate, manifest_refs, repo_files, session_show, signals, target_history, trace)
 from .bindings import parse_params, parse_types, types_for
 from .budget import Deadline, POLICIES
 from .engine import Input, SQLiteQuery, IDENTIFIER, infer_type
@@ -128,6 +129,10 @@ def custom_inputs(args):
 
 # inspect bounds: source preview, executable candidate choices.
 PREVIEW_LINES, CANDIDATE_CHOICES = 80, 5
+# Extra --path/--changed targets get a short preview; more than this many are listed without source.
+EXTRA_PREVIEW_LINES, EXTRA_SOURCES = 20, 3
+# Harness/sandbox failures that say nothing about the code being changed.
+HARNESS_ENV = re.compile(r"Working directory does not exist|Cannot execute (?:bash )?commands?|sandbox (?:denied|violation)", re.I)
 
 
 class Runtime:
@@ -234,7 +239,9 @@ class Runtime:
             brief.append({
                 "section": "preflight", "kind": "manifest_contract", "source_manifest": match["manifest"],
                 "id": match["id"], "line": match["line"], "status": match.get("status"),
-                "severity": match.get("severity"), "excerpt": match.get("statement") or match["id"],
+                "severity": match.get("severity"),
+                "excerpt": (match.get("statement") or (match.get("historical_scars") or [None])[0]
+                            or match.get("owner") or match["id"]),
                 "matched_fields": match["matched_fields"],
                 **({"historical_scars": match["historical_scars"]} if match.get("historical_scars") else {}),
                 **({"cross_cutting_layers": match["cross_cutting_layers"]} if match.get("cross_cutting_layers") else {}),
@@ -242,8 +249,7 @@ class Runtime:
                    if match.get("canonical_extension_points") else {}),
                 **({"proven_by": match["proven_by"]} if match.get("proven_by") else {}),
             })
-        scar_leads = [lead for lead in leads if any(c in ("invariant", "pitfall") for c in (lead.get("categories") or ()))]
-        for lead in scar_leads[:5]:
+        for lead in Runtime._scar_leads(leads, target_paths)[:5]:
             brief.append({"section": "preflight", "kind": "historical_scar", "categories": lead.get("categories"),
                           "excerpt": lead.get("excerpt"), "ref": lead.get("ref"), "timestamp": lead.get("timestamp")})
         if sessions:
@@ -260,11 +266,16 @@ class Runtime:
                     continue
                 if link["link_id"] in seen_links:
                     continue
+                # Error families and version strings are not where the regression happened.
+                paths = episode_links.path_tokens(link.get("matched"))
+                if not paths:
+                    continue
                 seen_links.add(link["link_id"])
+                first = (link.get("evidence_refs") or [None])[0]
                 brief.append({"section": "preflight", "kind": "regression_history", "link_id": link["link_id"],
                               "relation": "possible_regression", "matched": link.get("matched"),
-                              "excerpt": f"possible_regression touching {', '.join(link.get('matched') or target_paths[:2])}",
-                              "ref": (link.get("evidence_refs") or [None])[0]})
+                              "excerpt": f"possible_regression touching {', '.join(paths)}",
+                              "ref": investigate.locator(first) if isinstance(first, dict) else first})
                 if len(seen_links) >= 3:
                     break
             history_shas = {r.get("sha") for r in history_rows if r.get("sha")}
@@ -287,14 +298,53 @@ class Runtime:
                     break
         return brief
 
-    def _changed_paths(self, args):
+    @staticmethod
+    def _scar_leads(leads, target_paths):
+        """Scars that bear on the targets: human limits first, then findings and corrections, then other pitfalls.
+
+        A non-invariant lead must name a target (path match basis or target path/basename in its excerpt);
+        harness environment failures say nothing about the code."""
+        names = {p for p in target_paths if p} | {posixpath.basename(p) for p in target_paths if p}
+        ranked = []
+        for lead in leads:
+            cats = lead.get("categories") or ()
+            if not any(c in ("invariant", "pitfall") for c in cats):
+                continue
+            text = lead.get("excerpt") or ""
+            if HARNESS_ENV.search(text):
+                continue
+            if "invariant" in cats:
+                tier = 0
+            else:
+                if "path" not in (lead.get("match_bases") or ()) and not any(n in text for n in names):
+                    continue
+                kinds = lead.get("kinds") or ()
+                tier = 1 if ("assistant_finding" in kinds or "correction" in kinds) else 2
+            ranked.append((tier, len(ranked), lead))
+        return [lead for _, _, lead in sorted(ranked, key=lambda t: t[:2])]
+
+    def _changed_paths(self):
+        """[(path, state)] from git status: tracked edits first, then deletions, then untracked files."""
         resolver = GitResolver()
         root = resolver.repo(self.store.root)
         if not root:
             return []
-        rows, _, _ = repo_files.snapshot(resolver, root, args.max_files, args.max_file_bytes)
-        return [r["path"] for r in rows
-                if r.get("path") and (r.get("modified") or r.get("staged") or r.get("worktree_status") == "?")]
+        rows = []
+        for path, (index, worktree) in repo_files._status(resolver, root).items():
+            state = "untracked" if index == "?" else "deleted" if "D" in (index, worktree) else "modified"
+            rows.append((("modified", "deleted", "untracked").index(state), path, state))
+        return [(path, state) for _, path, state in sorted(rows)]
+
+    def _paths_only_brief(self, graph, paths, states):
+        """--changed/--path with nothing resolvable (e.g. only deletions): manifest contracts per path, no source."""
+        rows = [{"section": "target", "path": p, "state": states.get(p, "unresolved")} for p in paths]
+        rows += self._preflight_brief(graph, paths, [], [], None, False)
+        return Result({"operation": "inspect", "status": "partial", "results": rows,
+                       "coverage": {"target": {"complete": False, "reason": "no_resolvable_paths",
+                                               "candidates": len(paths),
+                                               "meaning": "no target has current source; history and relationships "
+                                                          "need a live path (use trace/activity on deleted paths)"}},
+                       "next": []})
 
     def inspect(self, deadline):
         args = self.args
@@ -304,10 +354,12 @@ class Runtime:
                            "plan": {"intent": args.intent, "budget": args.budget, "limits": POLICIES[args.budget],
                                     "history": "disabled sessions" if args.no_sessions else "target-scoped"}})
         extra_paths = [target_history.relative(p) for p in (getattr(args, "path", None) or ())]
+        path_states = {p: "requested" for p in extra_paths}
         if getattr(args, "changed", False):
-            for p in self._changed_paths(args):
-                if p not in extra_paths:
+            for p, state in self._changed_paths():
+                if p not in path_states:
                     extra_paths.append(p)
+                    path_states[p] = state
         if not args.target and not extra_paths:
             if getattr(args, "changed", False):
                 return Result({"operation": "inspect", "status": "ok", "results": [],
@@ -315,7 +367,14 @@ class Runtime:
                                "next": []})
             raise ValueError("inspect requires TARGET, --path, or --changed")
         graph = graph_cli.get_graph(self.store, args)
-        primary_target = args.target or extra_paths[0]
+        primary_target = args.target
+        if primary_target is None:
+            # The first path the graph or worktree knows leads; a deleted path has no source to show.
+            root_path = Path(self.store.root)
+            primary_target = next((p for p in extra_paths if path_states.get(p) != "deleted"
+                                   and (len(graph.resolve(p)) == 1 or (root_path / p).is_file())), None)
+            if primary_target is None:
+                return self._paths_only_brief(graph, extra_paths, path_states)
         matches = graph.resolve(primary_target)
         unindexed_path = None
         if not matches and "::" not in primary_target and not primary_target.startswith(("snapshot:", "node:")):
@@ -349,6 +408,7 @@ class Runtime:
         if unindexed_path is not None:
             node = {"kind": "file", "path": unindexed_path, "ref": f"file:{unindexed_path}", "unindexed": True}
             target_paths.append(unindexed_path)
+            target_paths += [p for p in extra_paths if p not in target_paths]
             pinned = copy.copy(args)
             pinned.snapshot, pinned.target = graph.snapshot, unindexed_path
             rows, steps, coverage = [], [], {}
@@ -371,14 +431,16 @@ class Runtime:
                 raise ValueError("inspect requires a file or symbol; use map for a directory")
             target_refs.append(node['ref'])
             target_paths.append(node['path'])
+            extra_nodes = []
             for ep in extra_paths:
                 if ep not in target_paths:
                     target_paths.append(ep)
-                em = graph.resolve(ep)
+                em = graph.resolve(ep) if path_states.get(ep) != "deleted" else []
                 if len(em) == 1:
                     enode = graph.public(graph.nodes[em[0]])
                     if enode['kind'] in ('file', 'symbol') and enode['ref'] not in target_refs:
                         target_refs.append(enode['ref'])
+                        extra_nodes.append(enode)
             pinned = copy.copy(args)
             pinned.snapshot, pinned.target = graph.snapshot, node['ref']
             rows, steps, coverage = [], [], {}
@@ -390,6 +452,17 @@ class Runtime:
             rows.append({"section": "source", "path": node['path'], "line": start,
                          "text": '\n'.join(text[start-1:min(end, start+PREVIEW_LINES-1)]), "ref": source_ref,
                          "text_complete": src.get('text') is not None and end < start+PREVIEW_LINES})
+            files_by_path = {f['path']: f for f in graph.body['source']['files']}
+            for enode in extra_nodes[:EXTRA_SOURCES]:
+                esrc = files_by_path.get(enode['path'])
+                if not esrc or esrc.get('text') is None:
+                    continue
+                etext = esrc['text'].splitlines()
+                estart = enode.get('line') or 1
+                rows.append({"section": "source", "path": enode['path'], "line": estart,
+                             "text": '\n'.join(etext[estart-1:estart-1+EXTRA_PREVIEW_LINES]),
+                             "ref": reference(graph.snapshot, 'source', enode['path']),
+                             "text_complete": len(etext) - estart + 1 <= EXTRA_PREVIEW_LINES})
             steps += [{"stage": "resolve", "state": "completed"}, {"stage": "source", "state": "completed"}]
             deadline.check()
             if args.intent == 'change':
@@ -422,9 +495,16 @@ class Runtime:
         preflight = (self._preflight_brief(graph, target_paths, leads, history['results'], providers,
                                            not args.no_sessions)
                      if args.intent == 'change' else [])
-        # Pre-flight and packet before relationships, which can fill the first delivery page.
-        after_source = next((i for i, r in enumerate(rows) if r["section"] != "source"), len(rows))
-        rows[after_source:after_source] = preflight + leads
+        # Page one: targets, source, pre-flight, the risk summary and cross-domain siblings, then the packet;
+        # consumer/dependency/test rows follow, since they alone can fill a page.
+        targets = ([{"section": "target", "path": p,
+                     "state": "primary" if p == node.get('path') else path_states.get(p, "requested")}
+                    for p in target_paths] if len(target_paths) > 1 else [])
+        lifted = [r for r in rows if r["section"] == "relationships"
+                  and r.get("kind") in ("risk_profile", "cross_cutting_sibling")]
+        lifted.sort(key=lambda r: r.get("kind") != "risk_profile")
+        rest = [r for r in rows if r["section"] != "source" and not any(r is x for x in lifted)]
+        rows = targets + [r for r in rows if r["section"] == "source"] + preflight + lifted + leads + rest
         rows += [{"section": "history", **r} for r in compact]
         coverage['selection'] = {"eligible": len(leads), "suppressed": packet.suppressed}
         steps.append({"stage": "packet", "state": "not_searched" if args.no_sessions else "completed"})

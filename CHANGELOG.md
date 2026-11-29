@@ -2,6 +2,21 @@
 
 One entry per release. A release bumps `VERSION` and adds one entry here.
 
+## [0.5.26] - unreleased
+
+Stress-test fixes for the 0.5.25 pre-flight and hygiene additions (plan 03).
+
+- `inspect --format table` shows pre-flight, lead and risk rows: excerpt/summary in `text`, only filled columns, test path on verification rows.
+- `inspect` page one: target list, source, pre-flight, risk profile and cross-domain siblings, then leads; consumer/dependency/test rows follow.
+- `historical_scar`: invariants first, then findings/corrections; other leads must name a target; harness environment failures dropped.
+- `regression_history` and `bugfix_without_test` need a path-like token in the link's `matched` (no error families or versions).
+- `cross_cutting_sibling`: domain is relative to the target; only incoming IMPORTS/CALLS_STATIC and REFERENCES from another domain.
+- `--changed` reads `git status`: tracked edits, then deletions, then untracked; only deletions gives `no_resolvable_paths` with manifest contracts instead of an empty ok. Multi-target runs list `target` rows and preview extra sources.
+- Manifest parser keeps `- path:` list items in their block (workflow `cross_cutting_layers` and `historical_scars` match again); retired/deprecated entries raise no missing-path gaps; workflow contracts show a scar before the owner.
+- `test_edited_after_failure` and `bugfix_without_test` count only captured code files as production (docs, data, artifacts, paths outside the repo do not suppress).
+- Presets: `untested_hotspots` and `orphan_tests` keep code files (no docs/locks/fixtures/goldens/support); `test_weakening_sessions` follows the signal rule (failure earlier in the request, no production edit) and gives one row per edit.
+- `is_test` covers Rust `tests.rs`/`*_test.rs` and `.test`/`.spec` for mjs/cjs/jsx/tsx.
+
 ## [0.5.25] - unreleased
 
 - `query --preset` runs built-in multi-session hygiene audits: `untested_hotspots`, `orphan_tests`, `vision_drift_tests` and `test_weakening_sessions`.

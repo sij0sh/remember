@@ -41,6 +41,19 @@ ACCEPT = re.compile(r"^\W*(ok(ay)?|yes|yep|yeah|y|go( ahead)?|continue|proceed|s
                     r"cool|good)\b|\bgo with\b", re.I)
 
 
+PATH_TOKEN = re.compile(r"^(?![./]*$)[\w.-]*[A-Za-z_][\w.-]*(?:/[\w.-]+)+/?$|^[\w-][\w.-]*\.[A-Za-z][\w-]*$")
+
+
+def path_tokens(matched):
+    """The path-like entries of a link's `matched` list; error families, versions and bare suffixes drop out."""
+    if isinstance(matched, str):
+        try:
+            matched = json.loads(matched)
+        except ValueError:
+            matched = [matched]
+    return [m for m in matched or () if isinstance(m, str) and " " not in m and PATH_TOKEN.match(m)]
+
+
 def _key(ref):
     return (ref.get("offset"), ref.get("item", 0)) if isinstance(ref, dict) else None
 
