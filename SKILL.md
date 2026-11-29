@@ -19,6 +19,12 @@ Use `remember` when past sessions or commits may hold non-obvious context:
 
 Skip `remember` for straightforward, self-contained edits where reading the current files already gives full context.
 
+### High-ROI Pre-Flight & Hygiene Triggers
+
+- **Before weakening, deleting, or rewriting an existing failing test:** run `python3 "$S/remember.py" inspect <test_file> --format table` (and `trace REF --format table` on the introducing commit if needed) to recover the original scar or invariant.
+- **Before editing an unfamiliar or high-fan-in domain module:** run `python3 "$S/remember.py" inspect <target> --intent change --format table` (or `--changed` / `--path`) to surface `preflight` scars, `direct` consumers, `cross_cutting_sibling`s, `verification` test candidates, and any checked-in workflow/invariant manifests.
+- **Periodic fresh-context test-hygiene pass:** run `python3 "$S/remember.py" query --preset <name> --format table` (`untested_hotspots`, `orphan_tests`, `vision_drift_tests`, `test_weakening_sessions`) and `signals` on top-churn files in a clean context window.
+
 ## Workflow
 
 1. Run `python3 "$S/remember.py" investigate GOAL WORDS --format table`. Add `--path PATH` for the files you will touch. Add `--error TEXT` for an error message.
@@ -34,10 +40,10 @@ The active session is excluded automatically (pass `--include-current` only if y
 | `find TEXT --format table` | Find one path, name, error or contract. |
 | `inspect TARGET --format table` | Show source, evidence leads, possible users, dependencies and history for one item (including `.agents/` files). |
 | `activity TARGET --format table` | Show recorded actions for one file or name: action, path, result, reason, witnesses. |
-| `signals TARGET --format table` | Show failed exchanges, possible corrections, missing checkpoints, repeated reads, failures after a fix and verification gaps for one file or name. |
+| `signals TARGET --format table` | Show failed exchanges, possible corrections, missing checkpoints, repeated reads, failures after a fix, verification gaps, test edits after failure, and bugfixes without tests for one file or name. |
 | `trace REF --format table` | Show the sequence of events around a request, failure, checkpoint or commit, including assistant findings/conclusions, commands, and failure reasons. |
 | `show REF --format table` | Show full source, session message, or commit evidence. Run a returned `next[].ref` continuation if needed. |
-| `query 'SELECT ...' --format table` | Run SQLite on the built-in tables. `describe TABLE` shows the columns. |
+| `query 'SELECT ...' --format table` | Run SQLite on the built-in tables (`--preset` for `untested_hotspots`, `orphan_tests`, `vision_drift_tests`, `test_weakening_sessions`). `describe TABLE` shows the columns. |
 
 ## Rules
 

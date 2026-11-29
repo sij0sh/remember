@@ -7,6 +7,8 @@ and workspace members, and CI workflow lines. A reference is
 token that is certainly a path, so a missing target is worth reporting; bare
 words in scripts count only when they name a captured path.
 """
+import fnmatch
+import json
 import posixpath
 import re
 import shlex
@@ -15,6 +17,8 @@ from .import_targets import _jsonc
 
 CI = re.compile(r"^(?:\.github/workflows/[^/]+\.ya?ml|\.gitlab-ci\.ya?ml|\.circleci/config\.ya?ml)$")
 TSCONFIG = re.compile(r"^(?:tsconfig(?:\.[\w-]+)?|jsconfig)\.json$")
+INVARIANTS_YAML = re.compile(r"^\.harness/invariants\.ya?ml$")
+WORKFLOW_YAML = re.compile(r"^architecture/workflows/[^/]+\.ya?ml$")
 EXTENSION = re.compile(r"\.(?:[cm]?[jt]sx?|py|sh|bash|rs|go|json|jsonc|toml|ya?ml|d\.ts)$")
 PATHLIKE = re.compile(r"^(?:\.{1,2}/)?[\w.-]+(?:/[\w.*-]+)+/?$")
 # Output locations are written by the command, so a missing one is expected.
@@ -176,6 +180,210 @@ def ci(path, text):
                 yield number, "run", token, target, not output
 
 
+def _strip_yaml_scalar(value):
+    text = value.strip()
+    if text and text[0] in ("'", '"') and text[-1:] == text[0] and len(text) >= 2:
+        return text[1:-1]
+    if " #" in text:
+        text = text.split(" #", 1)[0].strip()
+    return text
+
+
+def _split_inline_list(value):
+    inner = value.strip()[1:-1].strip()
+    if not inner:
+        return []
+    return [_strip_yaml_scalar(item) for item in inner.split(",") if _strip_yaml_scalar(item)]
+
+
+def _yaml_path_refs(text, fields):
+    """Extract repo-relative path references under named YAML list/scalar fields (stdlib only)."""
+    active_field = None
+    active_indent = -1
+    for number, line in enumerate(text.splitlines(), 1):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        is_item = stripped.startswith("- ")
+        body = stripped[2:].strip() if is_item else stripped
+        if ":" in body and not body.startswith(("http:", "https:")):
+            key, _, rest = body.partition(":")
+            key = key.strip().strip("'\"")
+            rest = rest.strip()
+            if key in fields:
+                active_field, active_indent = key, indent
+                if rest.startswith("[") and rest.endswith("]"):
+                    for val in _split_inline_list(rest):
+                        target = _norm("", _static(val))
+                        if target:
+                            yield number, key, val, target, True
+                    active_field = None
+                elif rest and not rest.startswith(("|", ">", "#")):
+                    val = _strip_yaml_scalar(rest)
+                    target = _norm("", _static(val))
+                    if target:
+                        yield number, key, val, target, True
+                    active_field = None
+                continue
+            if not is_item and indent <= active_indent:
+                active_field = None
+            elif active_field and key in ("path", "file", "test", "target") and rest:
+                val = _strip_yaml_scalar(rest)
+                target = _norm("", _static(val))
+                if target:
+                    yield number, active_field, val, target, True
+            continue
+        if is_item and active_field and indent >= active_indent:
+            val = _strip_yaml_scalar(body)
+            if val and not val.startswith(("#", "$")):
+                target = _norm("", _static(val))
+                if target:
+                    yield number, active_field, val, target, True
+
+
+def invariants_yaml(path, text):
+    yield from _yaml_path_refs(text or "", {"code_paths", "proven_by"})
+
+
+def workflow_yaml(path, text):
+    yield from _yaml_path_refs(text or "", {"code_paths", "proven_by", "canonical_extension_points",
+                                            "cross_cutting_layers"})
+
+
+def flags_json(path, text):
+    try:
+        body = json.loads(text or "{}")
+    except (ValueError, TypeError):
+        return
+    entries = body.values() if isinstance(body, dict) else (body if isinstance(body, list) else ())
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        for field in ("code_paths", "files", "path"):
+            for value in _strings(entry.get(field)):
+                target = _norm("", _static(value))
+                if target:
+                    yield _line(text, value), field, value, target, True
+
+
+def _matches_path(pattern, target_path):
+    clean = pattern.rstrip("/")
+    if not clean:
+        return False
+    if GLOB.search(clean):
+        return fnmatch.fnmatch(target_path, clean)
+    return target_path == clean or target_path.startswith(clean + "/")
+
+
+def _parse_yaml_blocks(text):
+    """Lightweight block/item parser for .harness/invariants.yaml and architecture/workflows/*.yaml."""
+    items = []
+    current = None
+    active_list = None
+    for number, line in enumerate(text.splitlines(), 1):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        is_item = stripped.startswith("- ")
+        body = stripped[2:].strip() if is_item else stripped
+        if is_item and ":" in body and indent <= 4:
+            if current:
+                items.append(current)
+            current = {"line": number}
+            active_list = None
+        if current is None and not is_item and indent == 0:
+            current = {"line": number}
+        if current is None:
+            continue
+        if ":" in body and not body.startswith(("http:", "https:")):
+            key, _, rest = body.partition(":")
+            key = key.strip().strip("'\"")
+            rest = rest.strip()
+            if rest.startswith("[") and rest.endswith("]"):
+                current[key] = _split_inline_list(rest)
+                active_list = None
+            elif rest and not rest.startswith(("|", ">", "#")):
+                current[key] = _strip_yaml_scalar(rest)
+                active_list = None
+            else:
+                current.setdefault(key, [])
+                active_list = key
+        elif is_item and active_list:
+            val = _strip_yaml_scalar(body)
+            if val and isinstance(current.get(active_list), list):
+                current[active_list].append(val)
+    if current:
+        items.append(current)
+    return items
+
+
+def contract_matches(files, target_paths):
+    """Return attributed repo-manifest entries matching any path in ``target_paths``."""
+    targets = [p for p in target_paths if p]
+    if not targets:
+        return []
+    out = []
+    for row in files or ():
+        path = row.get("path") or ""
+        text = row.get("text")
+        if text is None:
+            continue
+        if INVARIANTS_YAML.match(path) or WORKFLOW_YAML.match(path):
+            kind = "invariant_manifest" if INVARIANTS_YAML.match(path) else "workflow_manifest"
+            for item in _parse_yaml_blocks(text):
+                matched_fields = []
+                for field in ("code_paths", "proven_by", "canonical_extension_points", "cross_cutting_layers"):
+                    vals = item.get(field)
+                    vals = [vals] if isinstance(vals, str) else (vals if isinstance(vals, list) else [])
+                    if any(_matches_path(str(v), t) for v in vals for t in targets):
+                        matched_fields.append(field)
+                scars = item.get("historical_scars") or []
+                scar_list = [scars] if isinstance(scars, str) else (scars if isinstance(scars, list) else [])
+                if not matched_fields and any(t in str(s) for s in scar_list for t in targets):
+                    matched_fields.append("historical_scars")
+                if not matched_fields:
+                    continue
+                out.append({
+                    "kind": kind,
+                    "manifest": path,
+                    "line": item.get("line") or 1,
+                    "id": item.get("id") or item.get("name") or posixpath.basename(path),
+                    "status": item.get("status"),
+                    "severity": item.get("severity"),
+                    "statement": item.get("statement") or item.get("rationale") or item.get("owner"),
+                    "matched_fields": matched_fields,
+                    "historical_scars": scar_list[:5],
+                    "cross_cutting_layers": item.get("cross_cutting_layers") or [],
+                    "canonical_extension_points": item.get("canonical_extension_points") or [],
+                    "proven_by": item.get("proven_by") or [],
+                })
+        elif path == "flags.json":
+            try:
+                body = json.loads(text)
+            except (ValueError, TypeError):
+                continue
+            items = body.items() if isinstance(body, dict) else enumerate(body if isinstance(body, list) else ())
+            for name, entry in items:
+                if not isinstance(entry, dict):
+                    continue
+                paths = list(_strings(entry.get("code_paths"))) + list(_strings(entry.get("files"))) + list(_strings(entry.get("path")))
+                if any(_matches_path(p, t) for p in paths for t in targets):
+                    out.append({
+                        "kind": "flag_manifest",
+                        "manifest": path,
+                        "line": _line(text, str(name)) or 1,
+                        "id": str(entry.get("name") or name),
+                        "owner": entry.get("owner"),
+                        "expires_at": entry.get("expires_at"),
+                        "permanent": entry.get("permanent"),
+                        "statement": entry.get("justification"),
+                        "matched_fields": ["code_paths"],
+                    })
+    return out
+
+
 def references(path, text):
     """Literal path references in one manifest or CI file; empty for every other file."""
     name = posixpath.basename(path)
@@ -187,6 +395,12 @@ def references(path, text):
         reader = cargo
     elif CI.match(path):
         reader = ci
+    elif INVARIANTS_YAML.match(path):
+        reader = invariants_yaml
+    elif WORKFLOW_YAML.match(path):
+        reader = workflow_yaml
+    elif path == "flags.json":
+        reader = flags_json
     else:
         return []
     seen, out = set(), []

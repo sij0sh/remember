@@ -131,6 +131,39 @@ class FeatureTests(GraphCase):
         self.assertIn('referenced but missing: scripts/check.sh', text)
         self.assertNotIn('dist/out.js', text)
 
+    def test_contract_manifests_emit_references_and_flag_missing_paths(self):
+        self.write('.harness/invariants.yaml',
+                   '- id: INV-001\n'
+                   '  status: active\n'
+                   '  severity: critical\n'
+                   '  statement: Never skip tax validation\n'
+                   '  code_paths:\n'
+                   '    - src/orders.py\n'
+                   '  proven_by:\n'
+                   '    - tests/test_orders.py\n'
+                   '    - tests/missing_test.py\n')
+        self.write('flags.json', json.dumps({
+            'newCheckout': {'owner': 'team-pay', 'permanent': False, 'code_paths': ['src/orders.py']}
+        }))
+        self.write('architecture/workflows/cancel.yaml',
+                   'owner: team-orders\n'
+                   'canonical_extension_points: [src/orders.py]\n'
+                   'cross_cutting_layers:\n'
+                   '  - workers/cancel_job.py\n')
+        self.write('src/orders.py', 'def cancel():\n    return True\n')
+        self.write('tests/test_orders.py', 'from src.orders import cancel\n')
+        self.write('workers/cancel_job.py', 'from src.orders import cancel\n')
+        edges = self.cli('query', "SELECT s.path AS src, t.path AS dst FROM edges e JOIN nodes s ON s.id = e.source "
+                         "JOIN nodes t ON t.id = e.target WHERE e.predicate = 'REFERENCES' ORDER BY 1, 2")['results']
+        pairs = {(r['src'], r['dst']) for r in edges}
+        self.assertIn(('.harness/invariants.yaml', 'src/orders.py'), pairs)
+        self.assertIn(('.harness/invariants.yaml', 'tests/test_orders.py'), pairs)
+        self.assertIn(('flags.json', 'src/orders.py'), pairs)
+        self.assertIn(('architecture/workflows/cancel.yaml', 'src/orders.py'), pairs)
+        self.assertIn(('architecture/workflows/cancel.yaml', 'workers/cancel_job.py'), pairs)
+        text = self.raw('map', '--no-primer').split('\n==> ')[0]
+        self.assertIn('referenced but missing: tests/missing_test.py', text)
+
     @unittest.skipUnless(TS_PARSER, "optional tree-sitter TypeScript grammar not installed")
     def test_type_only_imports_are_marked(self):
         self.write('src/a.ts', "import type { B } from './b';\nexport const a = 1;\nexport type A = B;\n")

@@ -11,14 +11,17 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import catalog, continuations, delivery, commit_rank, file_observations, graph_cli, investigate, session_show, signals, target_history, trace
+from . import (audit_presets, catalog, continuations, delivery, commit_rank, file_observations, graph_cli, investigate,
+               manifest_refs, repo_files, session_show, signals, target_history, trace)
 from .bindings import parse_params, parse_types, types_for
 from .budget import Deadline, POLICIES
 from .engine import Input, SQLiteQuery, IDENTIFIER, infer_type
 from .envelope import SCHEMA_VERSION, load_rows
+from .git_resolve import GitResolver
 from .graph_output import compact_row
 from .graph_queries import DEPENDENCIES, reference, impact
 from .graph_store import Store, digest, require_current
+from .message_segments import prose
 from .operations import COMMON, OPERATIONS, derive, graph_parser
 from .providers import Providers
 
@@ -74,7 +77,7 @@ def normalize(args, argv):
                 setattr(args, key, value)
         # Continuations always carry an absolute scope, independent of the next cwd.
         args.repo = str(Path(args.repo).expanduser().resolve())
-    if args.action == "query" and not args.sql_text:
+    if args.action == "query" and not args.sql_text and not getattr(args, "preset", None):
         raise ValueError("Supply query SQL; describe TABLE lists columns")
     return args
 
@@ -167,12 +170,20 @@ class Runtime:
 
     def query(self, deadline):
         args = self.args
+        if getattr(args, "preset", None):
+            if args.sql_text:
+                raise ValueError("Pass either SQL or --preset, not both")
+            sql_text = audit_presets.PRESETS[args.preset]
+        elif args.sql_text:
+            sql_text = args.sql_text
+        else:
+            raise ValueError("query requires SQL or --preset")
         supplied = custom_inputs(args)
         schemas = {name: item.columns for name, item in catalog.CATALOG.items()}
         schemas.update({name: item.types for name, item in supplied.items()})
         with SQLiteQuery(schemas, deadline.remaining()) as engine:
             try:
-                reads = engine.plan(args.sql_text, parse_params(args.param))
+                reads = engine.plan(sql_text, parse_params(args.param))
             except ValueError as error:
                 raise ValueError(f"{error}; use describe TABLE for columns (SQLite dialect)") from None
             names = set(reads)
@@ -215,6 +226,76 @@ class Runtime:
                        "providers": providers.loaded, "counting_scope": "full bounded provider selections before delivery"}},
                       digest(fingerprint), argv)
 
+    @staticmethod
+    def _preflight_brief(graph, target_paths, leads, history_rows, providers, sessions):
+        """Compact pre-flight brief for inspect --intent change: manifests, scars, regression history, commit requests."""
+        brief = []
+        for match in manifest_refs.contract_matches(graph.body["source"]["files"], target_paths):
+            brief.append({
+                "section": "preflight", "kind": "manifest_contract", "source_manifest": match["manifest"],
+                "id": match["id"], "line": match["line"], "status": match.get("status"),
+                "severity": match.get("severity"), "excerpt": match.get("statement") or match["id"],
+                "matched_fields": match["matched_fields"],
+                **({"historical_scars": match["historical_scars"]} if match.get("historical_scars") else {}),
+                **({"cross_cutting_layers": match["cross_cutting_layers"]} if match.get("cross_cutting_layers") else {}),
+                **({"canonical_extension_points": match["canonical_extension_points"]}
+                   if match.get("canonical_extension_points") else {}),
+                **({"proven_by": match["proven_by"]} if match.get("proven_by") else {}),
+            })
+        scar_leads = [lead for lead in leads if any(c in ("invariant", "pitfall") for c in (lead.get("categories") or ()))]
+        for lead in scar_leads[:5]:
+            brief.append({"section": "preflight", "kind": "historical_scar", "categories": lead.get("categories"),
+                          "excerpt": lead.get("excerpt"), "ref": lead.get("ref"), "timestamp": lead.get("timestamp")})
+        if sessions:
+            providers.load({"commit_links", "episodes"})
+            target_set = set(target_paths)
+            ep_lookup = (providers.episodes or {}).get("by_id", {})
+            by_req = (providers.episodes or {}).get("by_request", {})
+            target_eps = {ep_id for ep_id, ep in ep_lookup.items() if ep.paths & target_set}
+            seen_links = set()
+            for link in providers.tables.get("episode_links", []):
+                if link.get("relation") != "possible_regression":
+                    continue
+                if not ({link.get("source"), link.get("target")} & target_eps):
+                    continue
+                if link["link_id"] in seen_links:
+                    continue
+                seen_links.add(link["link_id"])
+                brief.append({"section": "preflight", "kind": "regression_history", "link_id": link["link_id"],
+                              "relation": "possible_regression", "matched": link.get("matched"),
+                              "excerpt": f"possible_regression touching {', '.join(link.get('matched') or target_paths[:2])}",
+                              "ref": (link.get("evidence_refs") or [None])[0]})
+                if len(seen_links) >= 3:
+                    break
+            history_shas = {r.get("sha") for r in history_rows if r.get("sha")}
+            seen_shas = set()
+            for w in providers.tables.get("commit_links", []):
+                sha = w.get("sha")
+                if not sha or w.get("failed") or sha in seen_shas:
+                    continue
+                req_ref = w.get("request_ref")
+                ep = by_req.get((w.get("recording_id"), investigate._key(req_ref)))
+                if sha not in history_shas and not (ep and (ep.paths & target_set)):
+                    continue
+                seen_shas.add(sha)
+                req_text = prose(ep.request) if ep else ""
+                brief.append({"section": "preflight", "kind": "commit_scar", "sha": sha,
+                              "excerpt": req_text[:200] or f"commit {sha[:8]} linked to session",
+                              "ref": investigate.locator(req_ref) if isinstance(req_ref, dict) else None,
+                              "basis": w.get("basis")})
+                if len(seen_shas) >= 5:
+                    break
+        return brief
+
+    def _changed_paths(self, args):
+        resolver = GitResolver()
+        root = resolver.repo(self.store.root)
+        if not root:
+            return []
+        rows, _, _ = repo_files.snapshot(resolver, root, args.max_files, args.max_file_bytes)
+        return [r["path"] for r in rows
+                if r.get("path") and (r.get("modified") or r.get("staged") or r.get("worktree_status") == "?")]
+
     def inspect(self, deadline):
         args = self.args
         stages = ['resolve', 'source', 'packet', 'relationships', 'history', 'expand']
@@ -222,12 +303,24 @@ class Runtime:
             return Result({"operation": "inspect", "results": [{"stage": s} for s in stages],
                            "plan": {"intent": args.intent, "budget": args.budget, "limits": POLICIES[args.budget],
                                     "history": "disabled sessions" if args.no_sessions else "target-scoped"}})
+        extra_paths = [target_history.relative(p) for p in (getattr(args, "path", None) or ())]
+        if getattr(args, "changed", False):
+            for p in self._changed_paths(args):
+                if p not in extra_paths:
+                    extra_paths.append(p)
+        if not args.target and not extra_paths:
+            if getattr(args, "changed", False):
+                return Result({"operation": "inspect", "status": "ok", "results": [],
+                               "coverage": {"target": {"complete": True, "reason": "no_changed_paths", "candidates": 0}},
+                               "next": []})
+            raise ValueError("inspect requires TARGET, --path, or --changed")
         graph = graph_cli.get_graph(self.store, args)
-        matches = graph.resolve(args.target)
+        primary_target = args.target or extra_paths[0]
+        matches = graph.resolve(primary_target)
         unindexed_path = None
-        if not matches and "::" not in args.target and not args.target.startswith(("snapshot:", "node:")):
+        if not matches and "::" not in primary_target and not primary_target.startswith(("snapshot:", "node:")):
             try:
-                rel = target_history.relative(args.target)
+                rel = target_history.relative(primary_target)
             except ValueError:
                 rel = None
             if rel:
@@ -239,7 +332,7 @@ class Runtime:
         if len(matches) != 1 and unindexed_path is None:
             candidates = [graph.public(graph.nodes[n]) for n in matches]
             argv = continuations.replace_option(self.base_argv(), '--snapshot', graph.snapshot)
-            at = argv.index(args.target, 1) if args.target in argv[1:] else None
+            at = argv.index(primary_target, 1) if primary_target in argv[1:] else None
             # One executable choice per candidate, pinned to the snapshot that produced the ambiguity.
             choices = [continuations.encode(argv[:at] + [c['ref']] + argv[at+1:], None,
                                             f"Inspect candidate {c['ref']}", "expansion")
@@ -251,8 +344,11 @@ class Runtime:
                            "coverage": {"target": {"complete": False, "reason": "ambiguous" if matches else "unresolved",
                                                    "candidates": len(candidates)}},
                            "next": choices})
+        target_refs = []
+        target_paths = []
         if unindexed_path is not None:
             node = {"kind": "file", "path": unindexed_path, "ref": f"file:{unindexed_path}", "unindexed": True}
+            target_paths.append(unindexed_path)
             pinned = copy.copy(args)
             pinned.snapshot, pinned.target = graph.snapshot, unindexed_path
             rows, steps, coverage = [], [], {}
@@ -273,6 +369,16 @@ class Runtime:
             node = graph.public(graph.nodes[matches[0]])
             if node['kind'] not in ('file', 'symbol'):
                 raise ValueError("inspect requires a file or symbol; use map for a directory")
+            target_refs.append(node['ref'])
+            target_paths.append(node['path'])
+            for ep in extra_paths:
+                if ep not in target_paths:
+                    target_paths.append(ep)
+                em = graph.resolve(ep)
+                if len(em) == 1:
+                    enode = graph.public(graph.nodes[em[0]])
+                    if enode['kind'] in ('file', 'symbol') and enode['ref'] not in target_refs:
+                        target_refs.append(enode['ref'])
             pinned = copy.copy(args)
             pinned.snapshot, pinned.target = graph.snapshot, node['ref']
             rows, steps, coverage = [], [], {}
@@ -287,7 +393,7 @@ class Runtime:
             steps += [{"stage": "resolve", "state": "completed"}, {"stage": "source", "state": "completed"}]
             deadline.check()
             if args.intent == 'change':
-                rel = impact(graph, [node['ref']], depth=args.depth, max_nodes=args.max_nodes, seconds=deadline.remaining())
+                rel = impact(graph, target_refs, depth=args.depth, max_nodes=args.max_nodes, seconds=deadline.remaining())
                 rows += [{"section": "relationships", **r} for r in rel['results']]
                 rel_incomplete = graph_cli.incomplete(rel, graph)
             else:
@@ -307,15 +413,18 @@ class Runtime:
         providers = Providers(pinned, self.store, deadline)
         name = node.get('qualname') or ''
         packet, active_state = investigate.collect(pinned, providers, deadline, name.replace('.', ' '),
-                                                   [node['path']], [], sessions=not args.no_sessions, graph=graph)
+                                                   target_paths, [], sessions=not args.no_sessions, graph=graph)
         scanned = None if args.no_sessions else (providers.recordings, providers.session_coverage())
         history = target_history.run(pinned, self.store, lambda store, options, pin=None: graph, scanned=scanned)
         compact = target_history.compact(history['results'])
         leads = investigate.order(list(packet.leads.values()), [])
         views = investigate.views(leads, providers, not args.no_sessions)
-        # Packet before relationships, which can fill the first delivery page.
+        preflight = (self._preflight_brief(graph, target_paths, leads, history['results'], providers,
+                                           not args.no_sessions)
+                     if args.intent == 'change' else [])
+        # Pre-flight and packet before relationships, which can fill the first delivery page.
         after_source = next((i for i, r in enumerate(rows) if r["section"] != "source"), len(rows))
-        rows[after_source:after_source] = leads
+        rows[after_source:after_source] = preflight + leads
         rows += [{"section": "history", **r} for r in compact]
         coverage['selection'] = {"eligible": len(leads), "suppressed": packet.suppressed}
         steps.append({"stage": "packet", "state": "not_searched" if args.no_sessions else "completed"})

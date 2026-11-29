@@ -1,7 +1,8 @@
 """Target-scoped recorded signals: leads with refs, never verdicts (D67-D73, D148-D151).
 
-Six kinds over the scheduled scan's operations for one file or symbol: failed_exchange,
-correction_candidate, checkpoint_gap, repeated_read, failure_after_fix, verification_gap.
+Eight kinds over the scheduled scan's operations for one file or symbol: failed_exchange,
+correction_candidate, checkpoint_gap, repeated_read, failure_after_fix, verification_gap,
+test_edited_after_failure, bugfix_without_test.
 Python grouping over provider rows; nothing is persisted. Repeated reads do not prove waste;
 errors do not prove reusable pitfalls; a correction is matched by phrasing only; a failure
 after a fix does not prove the fix failed; a verification gap is absence in scanned scope.
@@ -10,7 +11,7 @@ import hashlib
 import json
 import re
 
-from . import error_signatures, reconciliation, trace
+from . import error_signatures, graph_build, reconciliation, trace
 from .episode_links import episode_for
 from .file_observations import read_pairs
 from .investigate import _key, locator, noise
@@ -21,7 +22,7 @@ from .reader import message_graph
 from .target_history import CORRECTION
 
 KINDS = ("failed_exchange", "correction_candidate", "checkpoint_gap", "repeated_read", "failure_after_fix",
-         "verification_gap")
+         "verification_gap", "test_edited_after_failure", "bugfix_without_test")
 VERIFY_CLAIM = re.compile(r"\b(tests? pass(es|ed)?|all (tests )?green|verified|works now)\b", re.I)
 EXPECTED_FAIL = re.compile(r"expect(ed|s)? (it )?to fail|xfail|negative test", re.I)
 PUBLISH = re.compile(r"(?:^|[.!?;:]\s+|\b(?:please|then|and|now|to)\s+)(push|publish|release|deploy)\b", re.I)
@@ -360,9 +361,133 @@ def verification_gaps(target_eps, lookup, lanes, path, files, scope):
     return rows
 
 
+def _is_test_map(nodes):
+    return {row["path"]: bool(row.get("is_test")) for row in (nodes or ()) if row.get("path")}
+
+
+def _path_is_test(path, is_test_map):
+    if not path:
+        return False
+    return is_test_map[path] if path in is_test_map else graph_build.is_test(path)
+
+
+def _op_path(op):
+    return op.get("repo_path") or (op.get("path") if op.get("path_location") == "repository" else None) or op.get("path")
+
+
+def test_edits_after_failure(target_eps, lookup, edit_hunks, nodes, files, scope):
+    """Test file edited via edit_hunks after a failed command in the same episode with no production edit."""
+    by_id = (lookup or {}).get("by_id", {})
+    is_test_map = _is_test_map(nodes)
+    hunks_by_event = {}
+    for hunk in edit_hunks or ():
+        rec = hunk.get("recording_id")
+        if hunk.get("event_id"):
+            hunks_by_event.setdefault((rec, hunk["event_id"]), []).append(hunk)
+        ref_key = _key(hunk.get("ref"))
+        if ref_key:
+            hunks_by_event.setdefault((rec, ref_key), []).append(hunk)
+    rows = []
+    for episode_id in sorted(target_eps):
+        ep = by_id.get(episode_id)
+        if ep is None:
+            continue
+        failed_cmds = [op for op in ep.ops if op.get("action") == "command" and op.get("outcome") == "failed"]
+        if not failed_cmds:
+            continue
+        first_fail = min(failed_cmds, key=lambda o: o.get("order") or 0)
+        fail_order = first_fail.get("order") or 0
+        edits = [op for op in ep.ops if op.get("action") == "file_edit" and op.get("outcome") == "succeeded"]
+        if any(not _path_is_test(_op_path(op), is_test_map) for op in edits):
+            continue
+        test_edits = []
+        for op in edits:
+            if (op.get("order") or 0) <= fail_order:
+                continue
+            path = _op_path(op)
+            if not _path_is_test(path, is_test_map):
+                continue
+            rec = op.get("recording_id")
+            matched = (hunks_by_event.get((rec, op.get("call_event_id")))
+                       or hunks_by_event.get((rec, op.get("result_event_id")))
+                       or hunks_by_event.get((rec, _key(op.get("call_ref"))))
+                       or hunks_by_event.get((rec, _key(op.get("result_ref"))))
+                       or [])
+            if not matched:
+                continue
+            added = sum(h.get("added") or 0 for h in matched)
+            removed = sum(h.get("removed") or 0 for h in matched)
+            test_edits.append((op, path, added, removed))
+        if not test_edits:
+            continue
+        last_op, path, _, _ = test_edits[-1]
+        total_added = sum(a for _, _, a, _ in test_edits)
+        total_removed = sum(r for _, _, _, r in test_edits)
+        weakened = total_removed > total_added
+        ref = _ref(last_op.get("call_ref") or last_op.get("result_ref"))
+        subtype = "test_weakened_after_failure" if weakened else "test_edited_after_failure"
+        excerpt = (f"test {path} edited after failed command (-{total_removed}/+{total_added} lines, "
+                   "no production edit in episode)")
+        row = _row("test_edited_after_failure", last_op, excerpt, len(test_edits),
+                   {op.get("tool") for op, _, _, _ in test_edits}, ref, files.get(ep.recording["file"]),
+                   subtype=subtype, strength="strong" if weakened else "standard",
+                   episode_id=ep.id, added=total_added, removed=total_removed,
+                   failure_ref=_ref(first_fail.get("result_ref") or first_fail.get("call_ref")),
+                   refs=[_ref(first_fail.get("result_ref") or first_fail.get("call_ref")), ref],
+                   scope=scope,
+                   meaning="test edited after a failed command with no production edit; lead only, not proof of tampering")
+        row["id"] = f"test_edited_after_failure:{ref}"
+        rows.append(row)
+    return rows
+
+
+def bugfixes_without_test(target_eps, lookup, links, changes, nodes, files, scope):
+    """Episodes linked via possible_regression that committed production changes without touching any test file."""
+    by_id = (lookup or {}).get("by_id", {})
+    is_test_map = _is_test_map(nodes)
+    regression_eps = set()
+    for link in links or ():
+        if link.get("relation") == "possible_regression":
+            regression_eps.add(link.get("source"))
+            regression_eps.add(link.get("target"))
+    by_sha = {}
+    for change in changes or ():
+        if change.get("sha"):
+            by_sha.setdefault(change["sha"], []).append(change)
+    rows = []
+    for episode_id in sorted(target_eps & regression_eps):
+        ep = by_id.get(episode_id)
+        if ep is None:
+            continue
+        shas = sorted({sha for kind, sha in ep.shas if kind == "commit"})
+        if not shas:
+            continue
+        ep_changes = [c for sha in shas for c in by_sha.get(sha, [])]
+        if not ep_changes:
+            continue
+        prod_paths = sorted({c["path"] for c in ep_changes if c.get("path") and not _path_is_test(c["path"], is_test_map)})
+        test_paths = sorted({c["path"] for c in ep_changes if c.get("path") and _path_is_test(c["path"], is_test_map)})
+        test_edits = [op for op in ep.ops if op.get("action") == "file_edit" and op.get("outcome") == "succeeded"
+                      and _path_is_test(_op_path(op), is_test_map)]
+        if not prod_paths or test_paths or test_edits:
+            continue
+        ref = _ref(ep.request.get("ref"))
+        excerpt = f"regression-linked commit(s) {', '.join(s[:8] for s in shas[:2])} touched {', '.join(prod_paths[:3])} without tests"
+        row = _row("bugfix_without_test", ep.request, excerpt, len(shas),
+                   {op.get("tool") for op in ep.ops if op.get("tool")}, ref, files.get(ep.recording["file"]),
+                   episode_id=ep.id, shas=shas[:MAX_REFS], paths=prod_paths[:MAX_REFS], scope=scope,
+                   meaning="regression-linked episode committed production changes without test edits; lead only")
+        row["id"] = f"bugfix_without_test:{ep.id}"
+        rows.append(row)
+    return rows
+
+
 def collect(providers, selected):
     """(rows in delivery order, by_kind, selection coverage)."""
-    providers.load({"checkpoints", "file_observations", "episodes"})
+    need = {"checkpoints", "file_observations", "episodes", "edit_hunks", "nodes"}
+    if providers.resolver.repo(providers.store.root):
+        need.add("changes")
+    providers.load(need)
     files = {r["file"]: r for r in providers.recordings}
     by_ref = {_key(e["ref"]): e for r in providers.recordings for e in r["events"]}
     ops = _unique(sorted(selected, key=lambda r: (r.get("recording_id") or "", r.get("order") or 0)))
@@ -375,13 +500,19 @@ def collect(providers, selected):
     scope = {"episodes": len(target_eps), "lanes": len({(op.get("recording_id"), op.get("lane")) for op in ops}),
              "reason": "complete" if complete else "truncated"}
     by_file = {(r["file"], _key(e["ref"])): e for r in providers.recordings for e in r["events"]}
-    chains, chains_excluded = failure_chains(target_eps, lookup, providers.tables.get("episode_links", []), lanes,
+    ep_links = providers.tables.get("episode_links", [])
+    chains, chains_excluded = failure_chains(target_eps, lookup, ep_links, lanes,
                                              observations, files, by_file, scope)
+    nodes = providers.tables.get("nodes", [])
+    edit_hunks = providers.tables.get("edit_hunks", [])
+    changes = providers.tables.get("changes", [])
     path = next((op.get("path") for op in ops if op.get("path")), None)
     by_kind = {"failed_exchange": failed, "correction_candidate": corrections(ops, files, by_ref),
                "checkpoint_gap": gaps, "repeated_read": repeated_reads(ops, files, observations),
                "failure_after_fix": chains,
-               "verification_gap": verification_gaps(target_eps, lookup, lanes, path, files, scope)}
+               "verification_gap": verification_gaps(target_eps, lookup, lanes, path, files, scope),
+               "test_edited_after_failure": test_edits_after_failure(target_eps, lookup, edit_hunks, nodes, files, scope),
+               "bugfix_without_test": bugfixes_without_test(target_eps, lookup, ep_links, changes, nodes, files, scope)}
     coverage = {"operations": len(ops), "empty_nonzero_exits_skipped": empty_exits,
                 "checkpoints_unresolved": unresolved, "episodes": len(target_eps),
                 "chains": len({row["chain_id"] for row in chains}), "chains_excluded": chains_excluded,

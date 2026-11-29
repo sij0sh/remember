@@ -112,7 +112,9 @@ class SignalsTests(Fixture):
         self.assertEqual({k: v["state"] for k, v in out["views"].items()},
                          {**dict.fromkeys(("failed_exchange", "correction_candidate", "checkpoint_gap",
                                            "repeated_read"), "leads_found"),
-                          **dict.fromkeys(("failure_after_fix", "verification_gap"), "none_found_in_scanned_scope")})
+                          **dict.fromkeys(("failure_after_fix", "verification_gap",
+                                           "test_edited_after_failure", "bugfix_without_test"),
+                                          "none_found_in_scanned_scope")})
         failed, = self.rows(out, "failed_exchange")
         self.assertEqual(failed["count"], 1)
         self.assertEqual(failed["last_outcome"], "succeeded")
@@ -190,7 +192,8 @@ class SignalsTests(Fixture):
         self.assertEqual(len(ids), 4)
         tiny = self.cli("a.py", "--max-bytes", "2048")
         self.assertEqual(set(tiny["views"]), {"failed_exchange", "correction_candidate", "checkpoint_gap",
-                                              "repeated_read", "failure_after_fix", "verification_gap"})
+                                              "repeated_read", "failure_after_fix", "verification_gap",
+                                              "test_edited_after_failure", "bugfix_without_test"})
 
     def test_investigate_and_inspect_offer_signals_expansions(self):
         self.fixture()
@@ -275,6 +278,93 @@ class FixAndVerificationTests(Fixture):
         self.assertEqual(gaps["publication_unconfirmed"]["missing"], {"pushed": "not_observed_in_scope"})
         self.assertIn(gaps["check_failed"]["scope"]["reason"], ("complete", "truncated"))
         self.assertEqual(len({row["id"] for row in self.rows(out, "verification_gap")}), 5)
+
+    def test_test_edited_after_failure_weakening_and_production_guard(self):
+        (self.repo / "tests").mkdir()
+        (self.repo / "tests" / "test_a.py").write_text("def test_x():\n    assert 1 == 1\n")
+        self.session("s7", [
+            user("u1", None, "Fix test_a.py failure"),
+            *bash("t1", "u1", "python3 -m pytest tests/test_a.py", error="AssertionError: bad"),
+            *call("w1", "t1r", "write", "tests/test_a.py", content="def test_x():\n    pass\n"),
+            say("s1", "w1r", "Updated test."),
+        ], "2026-03-02T00:00:00Z")
+        out = self.cli("tests/test_a.py", "--max-bytes", "60000")
+        row, = self.rows(out, "test_edited_after_failure")
+        self.assertEqual(row["subtype"], "test_edited_after_failure")
+        self.assertEqual(out["views"]["test_edited_after_failure"]["state"], "leads_found")
+        self.assertEqual(out["views"]["test_edited_after_failure"]["eligible"], 1)
+        self.assertIn("not proof of tampering", row["meaning"])
+
+        # With a patch that removes more lines than it adds, it flags strongly as test_weakened_after_failure.
+        self.session("s8", [
+            user("u1", None, "Make test_a.py pass"),
+            *bash("t1", "u1", "python3 -m pytest tests/test_a.py", error="AssertionError: bad"),
+            {"type": "message", "id": "e1", "parentId": "t1r", "message": {"role": "assistant", "content": [
+                {"type": "toolCall", "id": "e1c", "name": "edit", "arguments": {"path": "tests/test_a.py"}}]}},
+            {"type": "message", "id": "e1r", "parentId": "e1", "message": {
+                "role": "toolResult", "toolCallId": "e1c", "toolName": "edit", "isError": False,
+                "details": {"patch": "@@ -1,3 +1,1 @@\n-def test_x():\n-    assert 1 == 1\n+pass\n"},
+                "content": [{"type": "text", "text": "ok"}]}},
+        ], "2026-03-03T00:00:00Z")
+        out2 = self.cli("tests/test_a.py", "--max-bytes", "60000")
+        weak = [r for r in self.rows(out2, "test_edited_after_failure") if r["subtype"] == "test_weakened_after_failure"]
+        self.assertEqual(len(weak), 1)
+        self.assertEqual(weak[0]["strength"], "strong")
+        self.assertGreater(weak[0]["removed"], weak[0]["added"])
+
+        # If a production edit is also in the episode, test_edited_after_failure does not fire for that episode.
+        self.session("s10", [
+            user("u1", None, "Fix a.py and update test_a.py"),
+            *bash("t1", "u1", "python3 -m pytest tests/test_a.py", error="AssertionError: bad"),
+            *call("p1", "t1r", "write", "a.py", content="fixed = 2\n"),
+            *call("w2", "p1r", "write", "tests/test_a.py", content="def test_x():\n    assert True\n"),
+        ], "2026-03-04T00:00:00Z")
+        out3 = self.cli("tests/test_a.py", "--max-bytes", "60000")
+        self.assertEqual(out3["views"]["test_edited_after_failure"]["eligible"], 2)
+
+    def test_bugfix_without_test_and_round_robin_order(self):
+        import subprocess
+        from helper import signals
+
+        def git(*args):
+            subprocess.run(["git", "-C", str(self.repo), *args], check=True, capture_output=True, text=True)
+
+        git("init")
+        git("config", "user.email", "test@example.com")
+        git("config", "user.name", "Test")
+        git("add", "a.py", "b.py")
+        git("commit", "-m", "init")
+        (self.repo / "a.py").write_text("fixed = 1\n")
+        git("add", "a.py")
+        git("commit", "-m", "fix parser")
+        sha = subprocess.check_output(["git", "-C", str(self.repo), "rev-parse", "HEAD"], text=True).strip()
+
+        self.session("s11", [
+            user("u1", None, "Fix the crash in a.py when parsing input"),
+            *bash("t1", "u1", "python3 -m pytest tests", error=self.CRASH),
+            *call("w1", "t1r", "write", "a.py", content="fixed = 1\n"),
+            {"type": "message", "id": "c1", "parentId": "w1r", "message": {"role": "assistant", "content": [
+                {"type": "toolCall", "id": "c1c", "name": "bash", "arguments": {"command": "git commit -m 'fix parser'"}}]}},
+            {"type": "message", "id": "c1r", "parentId": "c1", "message": {
+                "role": "toolResult", "toolCallId": "c1c", "toolName": "bash", "isError": False,
+                "content": [{"type": "text", "text": f"[main {sha[:7]}] fix parser\n 1 file changed, 1 insertion(+)"}]}},
+            say("s1", "c1r", f"Fixed the parser in a.py ({sha[:8]}); should work now."),
+            user("u2", "s1", "The crash in a.py is back again"),
+            *bash("t2", "u2", "python3 -m pytest tests", error=self.CRASH),
+        ], "2026-03-05T00:00:00Z")
+        out = self.cli("a.py", "--max-bytes", "60000")
+        row, = self.rows(out, "bugfix_without_test")
+        self.assertIn(sha, row["shas"])
+        self.assertEqual(row["paths"], ["a.py"])
+        self.assertEqual(out["views"]["bugfix_without_test"]["state"], "leads_found")
+        self.assertEqual(out["views"]["bugfix_without_test"]["eligible"], 1)
+
+        ordered = signals.order({
+            "failed_exchange": [{"ref": "r1", "timestamp": "2026-01-01"}],
+            "test_edited_after_failure": [{"ref": "r2", "timestamp": "2026-01-02"}],
+            "bugfix_without_test": [{"ref": "r3", "timestamp": "2026-01-03"}],
+        })
+        self.assertEqual([r["ref"] for r in ordered], ["r1", "r2", "r3"])
 
 
 if __name__ == "__main__":

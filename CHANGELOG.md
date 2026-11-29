@@ -2,6 +2,15 @@
 
 One entry per release. A release bumps `VERSION` and adds one entry here.
 
+## [0.5.25] - unreleased
+
+- `query --preset` runs built-in multi-session hygiene audits: `untested_hotspots`, `orphan_tests`, `vision_drift_tests` and `test_weakening_sessions`.
+- `inspect` accepts repeatable `--path` and `--changed`, and emits a `preflight` brief: manifest contracts (`.harness/invariants.yaml`, `architecture/workflows/*.yaml`, `flags.json`), historical scars, `possible_regression` links and commit requests from linked sessions.
+- `impact` reports `cross_cutting_sibling` rows for REFERENCES/CALLS_STATIC/IMPORTS across domains and a `cross_cutting_siblings` risk-profile count.
+- New `signals` kinds: `test_edited_after_failure` (strong `test_weakened_after_failure` subtype when removals exceed additions) and `bugfix_without_test` for regression-linked commits that skip tests.
+- `manifest_refs` reads path references from YAML invariant/workflow manifests and `flags.json`, including glob entries.
+- `SKILL.md`: pre-flight/hygiene triggers, preset usage and the new signal kinds.
+
 ## [0.5.24] - unreleased
 
 - Active-session exclusion now also covers Pi, which exports no session id: a recording with a recent mtime whose tail is an assistant message with an in-flight `toolCall` is dropped from every scan. `--include-current` opts back in.

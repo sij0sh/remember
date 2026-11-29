@@ -281,6 +281,65 @@ class RuntimeTests(unittest.TestCase):
         # The deleted file's capture superseded the pinned one; its source is not served stale.
         self.assertIn('superseded',self.cli('show',rest['ref'],'--limit','500','--max-bytes','60000',ok=False)['error'])
 
+    def test_inspect_change_preflight_siblings_and_multi_target(self):
+        (self.repo/'api').mkdir()
+        (self.repo/'workers').mkdir()
+        (self.repo/'api'/'handler.py').write_text('from core import save\ndef handle():\n    return save()\n')
+        (self.repo/'workers'/'job.py').write_text('from core import save\ndef run_job():\n    return save()\n')
+        (self.repo/'.harness').mkdir()
+        (self.repo/'.harness'/'invariants.yaml').write_text(
+            '- id: INV-SAVE\n  status: active\n  severity: critical\n'
+            '  statement: Never bypass save lock\n  code_paths: [core.py]\n'
+        )
+        out=self.cli('inspect','core.py','--intent','change','--recordings',self.recording,'--max-bytes','60000')
+        preflight=[r for r in out['results'] if r.get('section')=='preflight']
+        self.assertTrue(any(r['kind']=='manifest_contract' and r['id']=='INV-SAVE' for r in preflight))
+        siblings=[r for r in out['results'] if r.get('kind')=='cross_cutting_sibling']
+        self.assertTrue(any(r['path']=='api/handler.py' and r['domain']=='api' for r in siblings))
+        self.assertTrue(any(r['path']=='workers/job.py' and r['domain']=='workers' for r in siblings))
+
+        # Multi-target via --path and --changed
+        multi=self.cli('inspect','core.py','--path','api/handler.py','--no-sessions','--max-bytes','60000')
+        changes=[r['path'] for r in multi['results'] if r.get('section')=='relationships' and r.get('kind')=='change']
+        self.assertEqual(set(changes),{'core.py','api/handler.py'})
+
+        clean=self.cli('inspect','--changed','--no-sessions','--max-bytes','60000')
+        self.assertEqual(clean['coverage']['target']['reason'],'no_changed_paths')
+
+        import subprocess
+        subprocess.run(['git','-C',str(self.repo),'init'],check=True,capture_output=True)
+        subprocess.run(['git','-C',str(self.repo),'config','user.email','t@e.com'],check=True,capture_output=True)
+        subprocess.run(['git','-C',str(self.repo),'config','user.name','T'],check=True,capture_output=True)
+        subprocess.run(['git','-C',str(self.repo),'add','.'],check=True,capture_output=True)
+        subprocess.run(['git','-C',str(self.repo),'commit','-m','init'],check=True,capture_output=True)
+        (self.repo/'core.py').write_text('def save():\n    return 42\n')
+        changed=self.cli('inspect','--changed','--no-sessions','--max-bytes','60000')
+        self.assertEqual(changed['target']['path'],'core.py')
+
+    def test_query_audit_presets(self):
+        import subprocess
+        (self.repo/'hot.py').write_text('def run():\n    return 1\n')
+        (self.repo/'caller.py').write_text('from hot import run\nrun()\n')
+        (self.repo/'tests').mkdir()
+        (self.repo/'tests'/'test_orphan.py').write_text('def test_nothing():\n    assert True\n')
+        subprocess.run(['git','-C',str(self.repo),'init'],check=True,capture_output=True)
+        subprocess.run(['git','-C',str(self.repo),'config','user.email','t@e.com'],check=True,capture_output=True)
+        subprocess.run(['git','-C',str(self.repo),'config','user.name','T'],check=True,capture_output=True)
+        subprocess.run(['git','-C',str(self.repo),'add','.'],check=True,capture_output=True)
+        subprocess.run(['git','-C',str(self.repo),'commit','-m','init'],check=True,capture_output=True)
+
+        hotspots=self.cli('query','--preset','untested_hotspots')['results']
+        self.assertTrue(any(r['path']=='hot.py' and r['fan_in']>=1 and r['test_edges']==0 for r in hotspots))
+
+        orphans=self.cli('query','--preset','orphan_tests')['results']
+        self.assertTrue(any(r['path']=='tests/test_orphan.py' and r['tested_targets']==0 for r in orphans))
+
+        # Verify vision_drift_tests and test_weakening_sessions execute cleanly on recordings.
+        drift=self.cli('query','--preset','vision_drift_tests','--recordings',self.recording)
+        self.assertIn('results',drift)
+        weaken=self.cli('query','--preset','test_weakening_sessions','--recordings',self.recording)
+        self.assertIn('results',weaken)
+
     def test_stdin_continuation_replays_same_piped_rows(self):
         rows='[{"x":1},{"x":2}]'
         out=self.cli('query','SELECT * FROM supplied ORDER BY x','--input','supplied=-','--limit','1',stdin=rows)
