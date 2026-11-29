@@ -54,6 +54,17 @@ def path_tokens(matched):
     return [m for m in matched or () if isinstance(m, str) and " " not in m and PATH_TOKEN.match(m)]
 
 
+# Agent working files, not project code a later decision can revise.
+AGENT_STATE = (".agents/", ".claude/", ".pi/", ".codex/", ".gemini/")
+HARNESS_CONTEXT = re.compile(r"\s*<(?:task-notification|command-name|command-message|local-command-\w+|"
+                             r"system-reminder)\b")
+
+
+def revision_paths(paths):
+    """Paths a revision link can name: path-like and outside agent state directories."""
+    return sorted(p for p in path_tokens(sorted(paths)) if not p.startswith(AGENT_STATE) and p not in (".agents",))
+
+
 def _key(ref):
     return (ref.get("offset"), ref.get("item", 0)) if isinstance(ref, dict) else None
 
@@ -219,6 +230,8 @@ def _proposals(recordings, by_request, links):
                         proposals.append((ep, event, {v for k, v in evidence_candidates.features(text) if k == "path"}))
             elif event.get("kind") == "user_message" and human(event) and pending.get(lane):
                 text = message_segments.prose(event)
+                if not text.strip() or HARNESS_CONTEXT.match(str(event.get("text") or "")):
+                    continue  # injected by the harness (task results, slash commands): not the person's answer
                 response = ("rejected" if CORRECTION.search(text[:300]) else
                             "accepted" if ACCEPT.search(text) else "unclear")
                 group = pending.pop(lane)
@@ -319,7 +332,7 @@ def build(recordings, operations, witnesses, root=None):
                 if other.get("kind") not in ("user_message", "assistant_message"):
                     continue
                 text = message_segments.prose(other)
-                shared = paths & {v for k, v in evidence_candidates.features(text) if k == "path"}
+                shared = set(revision_paths(paths & {v for k, v in evidence_candidates.features(text) if k == "path"}))
                 if shared and CHOICE.search(text):
                     links.add(ep.id, later.id, "possible_revision", "weak", "later_choice_shared_path",
                               matched=shared, refs=[_locator(event["ref"]), _locator(other["ref"])],

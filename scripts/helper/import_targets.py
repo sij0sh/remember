@@ -5,8 +5,10 @@
 ``target_rule``. Nothing is executed, installed packages and toolchains are not
 consulted, and build configuration beyond ``Cargo.toml`` package names,
 ``go.mod`` module lines, ``package.json`` names/exports/main and tsconfig
-``paths``/``baseUrl``/``outDir``/``rootDir`` is not read (no ``#[path]``,
-``PYTHONPATH``, ``replace`` directives or bundler aliases). States:
+``paths``/``baseUrl``/``outDir``/``rootDir`` and Python roots declared statically
+(``python_roots``: pytest ``pythonpath``, setuptools package dirs, literal ``sys.path``
+edits in test files; rule ``python_declared_root``, tried after the conventional roots)
+is not read (no ``#[path]``, ``PYTHONPATH``, ``replace`` directives or bundler aliases). States:
 
 - ``resolved``: exactly one worktree target under the rule.
 - ``ambiguous``: several targets match and the rule cannot choose.
@@ -77,7 +79,7 @@ class Resolver:
         for path in self.paths:
             self.dirs.setdefault(_dir(path), []).append(path)
         self.read = read
-        self._crates = self._go = self._workspace = None
+        self._crates = self._go = self._workspace = self._declared = None
         self._tsconfigs = {}
         self.packages = {_dir(p) for p in self.paths if posixpath.basename(p) in ("__init__.py", "__init__.pyi")}
 
@@ -95,6 +97,15 @@ class Resolver:
         while top and top in self.packages:
             top = _dir(top)
         return list(dict.fromkeys(["", "src", top, _dir(path)]))
+
+    def _declared_roots(self, path):
+        """Roots the project declares (pytest/setuptools config, literal sys.path edits) that cover ``path``."""
+        if self._declared is None:
+            from .graph_build import is_test  # graph_build imports this module
+            from .python_roots import declared
+            self._declared = declared(self.paths, self.read, is_test)
+        return list(dict.fromkeys(root for scope, root, _ in self._declared
+                                  if not scope or path == scope or path.startswith(scope + "/")))
 
     def python(self, row):
         module, qualname = row.get("module") or "", row.get("qualname") or ""
@@ -114,6 +125,13 @@ class Resolver:
         for target in targets:
             found = [hit for root in self._py_roots(row["path"]) for hit in self._py_module(root, target)]
             path, state, rule = _choose(found, "python_module")
+            if state:
+                return path, state, rule
+        # Only after the conventional roots: a declared root never overrides a module they already find.
+        declared = self._declared_roots(row["path"])
+        for target in targets if declared else ():
+            found = [hit for root in declared for hit in self._py_module(root, target)]
+            path, state, rule = _choose(found, "python_declared_root")
             if state:
                 return path, state, rule
         top = module.split(".")[0]

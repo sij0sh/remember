@@ -213,6 +213,13 @@ class Runtime:
             # SQL runs against full loaded inputs. Delivery paging happens afterwards.
             cap = min(args.max_query_rows, max(1000, args.offset + args.limit))
             output = engine.evaluate(cap)
+            assessment = None
+            preset = getattr(args, "preset", None)
+            if preset in audit_presets.DIAGNOSTICS and not output["results"]:
+                # Same loaded inputs; a zero-row audit says which input was empty.
+                engine.plan(audit_presets.DIAGNOSTICS[preset])
+                counts = (engine.evaluate(1)["results"] or [{}])[0]
+                assessment = {"empty_reason": audit_presets.empty_reason(preset, counts), **counts}
         coverage = dict(providers.coverage)
         for name in names & set(supplied):
             upstream = supplied[name].upstream
@@ -228,7 +235,8 @@ class Runtime:
         return Result({"operation": "query", "status": "partial" if partial else "ok", "next": [recover] if recover else [],
                        "results": output["results"], "more_rows": not output["query_complete"],
                        "coverage": coverage, "scope": {"engine": "sqlite", "retention": "transient",
-                       "providers": providers.loaded, "counting_scope": "full bounded provider selections before delivery"}},
+                       "providers": providers.loaded, "counting_scope": "full bounded provider selections before delivery",
+                       **({"assessment": assessment} if assessment else {})}},
                       digest(fingerprint), argv)
 
     @staticmethod

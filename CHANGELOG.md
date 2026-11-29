@@ -2,6 +2,14 @@
 
 One entry per release. A release bumps `VERSION` and adds one entry here.
 
+## [0.5.27] - unreleased
+
+- Python imports resolve through roots the project declares, read statically (`python_roots`): pytest `pythonpath` (`pyproject.toml`, `pytest.ini`, `setup.cfg`), setuptools `package-dir`/`packages.find.where`, and literal `sys.path.insert/append` in test files (scoped to that file's folder). Rule `python_declared_root`, tried only after the conventional roots. Bootstrapped test suites (e.g. `tests/support.py` adding `scripts/`) now get TESTS edges.
+- `vision_drift_tests` joins revisions (and rejected proposals) to tests three ways: a test that imports the revised file (`tests_revised_file`), a revision naming a test (`revision_names_test`), or a test edited in the superseded episode together with the revised code file (`edited_with_revised_file`). Bare file names count when unique in the repo; one row per test and superseded episode with a `revisions` count and `revised_paths`.
+- An empty `vision_drift_tests` carries `scope.assessment` (`empty_reason`: `no_revisions_recorded`, `no_revision_paths_in_repo`, `no_test_links_or_test_edits`, `no_test_touches_revised_files`, plus input counts).
+- `possible_revision` links keep only path-like tokens outside agent state dirs (`.agents/`, `.claude/`, …); harness-injected user messages (`<task-notification>`, `<command-name>`, empty prose) no longer count as replies to a proposal.
+- `untested_hotspots` reports `fan_in`/`test_edges` as `unknown` for languages whose parser was unavailable and lists them after known rows; `orphan_tests` reports `tested_targets` as `unknown` for unparsed test files and lists them only when churn flags them.
+
 ## [0.5.26] - unreleased
 
 Stress-test fixes for the 0.5.25 pre-flight and hygiene additions (plan 03).
