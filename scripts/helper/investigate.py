@@ -756,7 +756,9 @@ def rank_key(lead):
     raw_tool_only = lead["kinds"] == ["failed_operation"]
     flagged = bool(lead["relations"].get("corrects") or lead["relations"].get("later_rejection")
                    or "unverified_request" in lead["kinds"] or "assistant_finding" in lead["kinds"])
-    return (applic, tier(lead["match_bases"]), -lead["goal_hits"], evidence_rank(lead), direct, raw_tool_only,
+    # Evidence tier before match tier (D164): a fresh note outranks any raw lead and a stale
+    # note never hides raw evidence, even when the raw lead has the stronger match basis.
+    return (applic, evidence_rank(lead), tier(lead["match_bases"]), -lead["goal_hits"], direct, raw_tool_only,
             not flagged)
 
 
