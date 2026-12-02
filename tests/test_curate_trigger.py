@@ -1,6 +1,7 @@
 """Read-through curation: opt-in gates, atomic cooldown, and a stdlib detached spawn."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -307,6 +308,24 @@ class HookTests(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertNotIn("curation", p.json()["scope"])
         time.sleep(0.3)
+
+class RunnerSyntaxTests(unittest.TestCase):
+    """A runner syntax error would otherwise ship green: CI only runs ruff and unittest."""
+
+    def test_shipped_runner_passes_node_check(self):
+        if shutil.which("node") is None:
+            self.skipTest("node is not installed")
+        runner = ROOT / "scripts" / "curate.mjs"
+        proc = subprocess.run(["node", "--check", str(runner)], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_runner_requires_a_packet(self):
+        if shutil.which("node") is None:
+            self.skipTest("node is not installed")
+        proc = subprocess.run(["node", str(ROOT / "scripts" / "curate.mjs")], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("packet", proc.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
