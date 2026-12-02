@@ -12,8 +12,9 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import (audit_presets, catalog, continuations, delivery, commit_rank, episode_links, file_observations, graph_cli,
-               investigate, manifest_refs, repo_files, session_show, signals, target_history, trace)
+from . import (audit_presets, catalog, continuations, curate_trigger, delivery, commit_rank, episode_links,
+               file_observations, graph_cli, investigate, manifest_refs, repo_files, session_show, signals,
+               target_history, trace)
 from .bindings import parse_params, parse_types, types_for
 from .budget import Deadline, POLICIES
 from .engine import Input, SQLiteQuery, IDENTIFIER, infer_type
@@ -557,14 +558,28 @@ class Runtime:
                 "Read the rest of the target source", "expansion"))
         if node.get('path'):
             next_items.append(self.signals_ref(node['path']))
+        curation = self.curate("inspect", ("raw", "notes", "assets"), goal=name, paths=target_paths,
+                               head=investigate.git_scope(providers).get("head"),
+                               notes=providers.tables.get("notes", []), assets=providers.tables.get("assets", []),
+                               leads=leads)
         document = {"operation": "inspect", "target": node, "views": views, "results": rows, "steps": steps,
                     "coverage": coverage,
                     "scope": {"intent": args.intent, "snapshot": graph.snapshot, "retention": "transient",
                               "active": {k: v for k, v in active_state.items() if k != "sha256"}},
                     "status": "partial" if any(c.get('complete') is False for c in coverage.values()) else "ok", "next": next_items}
+        if curation:
+            document["scope"]["curation"] = curation
         return Result(document, digest([graph.snapshot, history['results'], history['coverage'], leads,
                                         providers.coverage.get('recordings', {}).get('signature'),
                                         active_state.get('end'), active_state.get('sha256')]), argv)
+
+    def curate(self, operation, layers, **evidence):
+        """Spawn a detached curator when the gates pass; a curator problem never changes this result."""
+        try:
+            decision = curate_trigger.maybe_spawn(self.store, operation, layers, **evidence)
+        except (OSError, ValueError):
+            return None
+        return decision if decision.get("spawned") else None
 
     def signals_ref(self, path):
         """Executable `signals PATH` expansion carrying this request's recording scope (D72)."""
@@ -760,6 +775,13 @@ class Runtime:
             argv = continuations.replace_option(argv, '--session', None)
         recover = self.recovery(argv, "Rescan with the deep recording and commit allowance") if partial else None
         expansions = [self.signals_ref(path) for path in paths[:3]]
+        # Read-through curation: opt-in, gated, detached, and never part of this answer (D168).
+        curation = self.curate("investigate", layers, goal=goal, paths=paths, errors=args.error,
+                               head=(scope["git"] or {}).get("head") if isinstance(scope["git"], dict) else None,
+                               notes=providers.tables.get("notes", []), assets=providers.tables.get("assets", []),
+                               leads=rows)
+        if curation:
+            scope["curation"] = curation
         document = {"operation": "investigate", "status": "partial" if partial else "ok", "views": views,
                     "results": rows, "coverage": coverage, "scope": scope,
                     "next": ([recover] if recover else []) + expansions}

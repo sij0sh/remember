@@ -2,6 +2,13 @@
 
 One entry per release. A release bumps `VERSION` and adds one entry here.
 
+## [0.5.30] - unreleased
+
+- Read-through curation is opt-in: `settings.json` gains a `journal` block (`enabled: false`, `model`, `thinking`, `command`, `cooldown_seconds`, `timeout_seconds`) with `REMEMBER_CURATE`, `REMEMBER_CURATOR_MODEL`, `REMEMBER_CURATOR_THINKING`, `REMEMBER_CURATOR_CMD` and `REMEMBER_CURATOR_TIMEOUT` overrides. Defaults stay `commandcode/deepseek/deepseek-v4.1-flash` at thinking `low`.
+- `curate_trigger` decides in memory whether a curator run is warranted: the `stale_hit` gate (an active note is `drifted`/`stale`) and the `uncurated_signal_cluster` gate (two or more pitfall/decision leads no active note cites). Only `investigate` and `inspect` evaluate them, and `REMEMBER_NO_CURATE=1` (set in every child, and by the test harness by default) blocks recursion.
+- An atomic per-`(target, HEAD)` cooldown lock, the `<= 32 KiB` evidence packet and `curate.log` live under the cache store path — never in the analyzed repository. The spawn is a stdlib `Popen` detached from the foreground (`start_new_session`), with curator sessions defaulting to `<pi root>/_journal/--<cwd slug>--`; a missing Node or failing curator never changes the answer.
+- `tests/support.py:invoke` defaults `REMEMBER_NO_CURATE=1`, so no test can spawn a background model unless it asks for one.
+
 ## [0.5.29] - unreleased
 
 - `investigate --layer raw|notes|assets` (comma-separated or repeatable; default all three) selects memory layers. This is the single new CLI flag, allowed by operator amendment to the standing "no new CLI flags" constraint (D165); the 10-operation set and the envelope are unchanged.
