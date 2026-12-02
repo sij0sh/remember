@@ -2,6 +2,10 @@
 
 One entry per release. A release bumps `VERSION` and adds one entry here.
 
+## [0.5.34] - unreleased
+
+- `investigate` ranking now sorts the evidence tier before the match tier in `rank_key`: a fresh curated note outranks any raw lead and a stale one never hides raw evidence, even when the raw lead carries the stronger match basis (a goal-only fresh scar previously lost to `resolved`/path-backed raw leads). This makes the code match the documented tier order (fresh < direct raw < bare claims). Failing-first test `test_fresh_curated_scar_outranks_resolved_raw_lead`.
+
 ## [0.5.33] - unreleased
 
 - Curator defaults switch to `meta/muse-spark-1.3-contributor` at thinking `high` (`commandcode/deepseek/deepseek-v4.1-flash` at `low` hit usage limits): `settings.json` `journal` block, `scripts/curate.mjs` `parseArgs`, and `curate_trigger.DEFAULTS` stay in sync, with docs updated.

@@ -438,6 +438,26 @@ class RecallTests(JournalCase):
         claim = next(row for row in decisions if row["evidence"] == "assistant_claim")
         self.assertLess(out["results"].index(decisions[0]), out["results"].index(claim))
 
+    def test_fresh_curated_scar_outranks_resolved_raw_lead(self):
+        # Recipe A run-2 re-test (P1): the fresh scar ranked #21 of 23 because
+        # match-tier sorted ahead of evidence-tier. A fresh (evidence tier 0)
+        # curated scar with goal hits must place above a resolved-base raw lead.
+        from helper import investigate as ranked
+        curated = {"section": "lead", "id": "curated", "categories": ["pitfall"],
+                   "kinds": ["curated_scar"], "excerpt": "Export deadlocks under load",
+                   "evidence": "curated_note", "freshness": "current",
+                   "applicability": "repository", "match_bases": ["goal"],
+                   "matched": ["export"], "goal_hits": 1, "ref": "curated@1#aaa",
+                   "relations": {}, "session": "curate", "timestamp": "2026-12-01T10:00:00Z"}
+        raw = {"section": "lead", "id": "raw", "categories": ["pitfall"],
+               "kinds": ["failed_operation"], "excerpt": "export failed: timeout",
+               "evidence": "tool_observation", "applicability": "repository",
+               "match_bases": ["resolved"], "matched": ["src/app.py"], "goal_hits": 1,
+               "ref": "raw@1#bbb", "relations": {}, "session": "coding",
+               "timestamp": "2026-12-01T09:00:00Z"}
+        self.assertLess(ranked.rank_key(curated), ranked.rank_key(raw))
+        self.assertEqual(ranked.order([raw, curated], [])[0]["id"], "curated")
+
     def test_inspect_preflight_lists_curated_memory_first(self):
         self.session([self.note(title="Export lock order"), self.asset(name="export-guide")])
         out = self.run_cli("inspect", "src/app.py", "--intent", "change", "--recordings", str(self.archive),
