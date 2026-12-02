@@ -121,7 +121,7 @@ The background curator is **off by default**. Enable it with `"journal": {"enabl
 | `REMEMBER_CURATE` | `1` enables curation, `0` disables it |
 | `REMEMBER_NO_CURATE` | `1` blocks every spawn; always set in the curator's own environment |
 | `REMEMBER_CURATOR_CMD` | Replace the runner command (default `node <skill>/scripts/curate.mjs`) |
-| `REMEMBER_CURATOR_MODEL`, `REMEMBER_CURATOR_THINKING` | Replace the model and thinking level (default `commandcode/deepseek/deepseek-v4.1-flash` at `low`) |
+| `REMEMBER_CURATOR_MODEL`, `REMEMBER_CURATOR_THINKING` | Replace the model and thinking level (default `meta/muse-spark-1.3-contributor` at `high`) |
 | `REMEMBER_CURATOR_COOLDOWN`, `REMEMBER_CURATOR_TIMEOUT` | Replace the per-`(target, HEAD)` cooldown (1800 s) and wall clock (60 s) |
 
 A curator run is detached and non-blocking: `investigate`/`inspect` answer first, and only when a gate trips (a matched note is `drifted`/`stale`, or two or more pitfall/decision leads are uncited by any active note) and the cooldown lock is free. The run reads one `<= 32 KiB` evidence packet, writes only its own Pi session under `_journal/`, and never edits the repository. Without Node, the Pi SDK or credentials the spawn fails into the cache log and the answer is unchanged.

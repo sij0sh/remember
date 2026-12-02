@@ -68,8 +68,8 @@ const SYSTEM_PROMPT = [
 ].join("\n");
 
 function parseArgs(argv) {
-  const out = { repo: process.cwd(), packet: null, model: "commandcode/deepseek/deepseek-v4.1-flash",
-    thinking: "low", timeout: 60, sessionDir: process.env.PI_CODING_AGENT_SESSION_DIR || null };
+  const out = { repo: process.cwd(), packet: null, model: "meta/muse-spark-1.3-contributor",
+    thinking: "high", timeout: 60, sessionDir: process.env.PI_CODING_AGENT_SESSION_DIR || null };
   const flags = { "--repo": "repo", "--packet": "packet", "--model": "model", "--thinking": "thinking",
     "--timeout": "timeout", "--session-dir": "sessionDir" };
   for (let i = 0; i < argv.length; i += 1) {
