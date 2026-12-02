@@ -9,7 +9,7 @@ Deliver five evidence improvements to `remember` (source plan: `.agents/artifact
 ## Constraints
 - Python 3.11+ stdlib; optional tree-sitter only. No new dependency, embedding service, background indexer.
 - Stateless: every derived row is rebuilt per invocation (`retention="transient"`); no persisted task status, memory statements, migration, or compatibility layer.
-- Public command set stays 10 operations; no new CLI flags. Envelope field set unchanged.
+- Public command set stays 10 operations. Envelope field set unchanged. One new CLI flag is allowed: `--layer raw|notes|assets` on `investigate` only (operator amendment, D165).
 - Never execute historical content. Unknown/ambiguous stays explicit; leads are not verdicts.
 - Suite green, < 20 s. References: size guard in `tests/test_layout.py`. VERSION +0.0.1 per commit.
 

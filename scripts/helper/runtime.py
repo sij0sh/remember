@@ -242,7 +242,8 @@ class Runtime:
     @staticmethod
     def _preflight_brief(graph, target_paths, leads, history_rows, providers, sessions):
         """Compact pre-flight brief for inspect --intent change: manifests, scars, regression history, commit requests."""
-        brief = []
+        # Curated memory bound to these paths comes first: it is the reviewed form of the same evidence (D164).
+        brief = investigate.curated_preflight(providers, target_paths)
         for match in manifest_refs.contract_matches(graph.body["source"]["files"], target_paths):
             brief.append({
                 "section": "preflight", "kind": "manifest_contract", "source_manifest": match["manifest"],
@@ -500,6 +501,8 @@ class Runtime:
         compact = target_history.compact(history['results'])
         leads = investigate.order(list(packet.leads.values()), [])
         views = investigate.views(leads, providers, not args.no_sessions)
+        if args.intent == 'change':
+            providers.load({"notes", "assets"})
         preflight = (self._preflight_brief(graph, target_paths, leads, history['results'], providers,
                                            not args.no_sessions)
                      if args.intent == 'change' else [])
@@ -718,21 +721,24 @@ class Runtime:
             raise ValueError("investigate GOAL needs descriptive words (3+ letters, not only generic verbs like 'add');"
                              " omit GOAL for repository orientation")
         paths = investigate.validate_paths(args.path)
+        layers = investigate.layers(args)
         if args.plan:
             return Result({"operation": "investigate", "results": investigate.plan(),
                            "plan": {"budget": args.budget, "sessions": not args.no_sessions,
                                     "limits": {k: getattr(args, k) for k in POLICIES[args.budget]},
                                     "graph": "not used"}})
+        raw = "raw" in layers
         providers = Providers(args, self.store, deadline)
-        providers.load({"commits", "changes"})
+        if raw:
+            providers.load({"commits", "changes"})
         packet, active_state = investigate.collect(args, providers, deadline, goal, paths, args.error,
-                                                   sessions=not args.no_sessions)
+                                                   sessions=not args.no_sessions, layers=layers)
         active = packet.active
         deadline.check()
         leads = list(packet.leads.values())
         prior = packet.prior
-        rows = investigate.order(leads, prior)
-        views = investigate.views(leads, providers, not args.no_sessions)
+        rows = investigate.order(leads, prior, packet.assets)
+        views = investigate.views(leads, providers, raw and not args.no_sessions)
         recordings = providers.coverage.get("recordings", {})
         coverage = {name: {k: v for k, v in item.items() if k not in ("gaps", "signature")}
                     for name, item in providers.coverage.items()}
@@ -741,6 +747,7 @@ class Runtime:
                                  "meaning": "suppression is selection policy, not a scan gap"}
         active_scope = {k: v for k, v in active_state.items() if k not in ("sha256",)}
         scope = {"repo": self.store.root, "git": investigate.git_scope(providers), "paths": paths,
+                 "layers": list(layers), "providers": providers.loaded,
                  "goal_terms": packet.words, "errors": args.error, "active": active_scope,
                  "archive_horizon": commit_rank.horizon(providers.tables.get("commits", []), providers.tables.get("sessions", [])),
                  "retention": "transient",
@@ -756,7 +763,7 @@ class Runtime:
         document = {"operation": "investigate", "status": "partial" if partial else "ok", "views": views,
                     "results": rows, "coverage": coverage, "scope": scope,
                     "next": ([recover] if recover else []) + expansions}
-        signature = digest([goal, paths, args.error, rows, views, recordings.get("signature"),
+        signature = digest([goal, paths, args.error, layers, rows, views, recordings.get("signature"),
                             active_state.get("end"), active_state.get("sha256"), scope["git"]])
         return Result(document, signature, argv)
 

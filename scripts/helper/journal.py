@@ -79,10 +79,10 @@ def files_for(args, recordings):
             seen.add(name)
             found.append(Path(name))
 
-    if explicit and not recordings:
-        for item in explicit:
-            for path in json_files(Path(item).expanduser()):
-                add(path)
+    # An archive named on the command line exposes its own _journal/ whatever raw scanning read.
+    for item in explicit:
+        for path in json_files(Path(item).expanduser()):
+            add(path)
     for recording in recordings:
         add(recording["file"])
     if not explicit:

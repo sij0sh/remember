@@ -340,5 +340,126 @@ class LifecycleResolutionTests(unittest.TestCase):
         self.assertEqual(coverage["forks_resolved"], 1)
 
 
+class RecallTests(JournalCase):
+    """3-layer retrieval: curated notes join the four views, assets stay headers, --layer gates raw work."""
+
+    def raw_session(self, turns, name="coding-1"):
+        rows = [{"type": "session", "id": name, "cwd": str(self.repo), "version": "3",
+                 "timestamp": "2026-12-01T09:00:00Z"}]
+        parent = None
+        for index, (role, text) in enumerate(turns):
+            mid = f"m{index}"
+            stamp = f"2026-12-01T09:{index // 60:02d}:{index % 60:02d}Z"
+            content = text if role == "user" else [{"type": "text", "text": text}]
+            rows.append({"type": "message", "id": mid, "parentId": parent, "timestamp": stamp,
+                         "message": {"role": role, "content": content}})
+            parent = mid
+        path = self.archive / f"{name}.jsonl"
+        path.write_text("".join(json.dumps(row) + chr(10) for row in rows))
+        return path
+
+    def investigate(self, *args, env=None):
+        return self.run_cli("investigate", *args, "--recordings", str(self.archive), "--max-bytes", "60000", env=env)
+
+    def leads(self, out, category=None):
+        return [row for row in out["results"] if row["section"] == "lead"
+                and (category is None or category in row["categories"])]
+
+    def assets(self, out):
+        return [row for row in out["results"] if row["section"] == "asset"]
+
+    def test_curated_notes_join_the_four_views_and_assets_stay_headers(self):
+        self.raw_session([("user", "Add the export button to the table toolbar.")])
+        self.session([self.note(title="Export lock order", summary="Export holds the lock", kind="scar"),
+                      self.asset(name="export-guide", trigger_when="changing the export")])
+        out = self.investigate("export")
+        self.assertEqual(set(out["views"]), {"pitfall", "invariant", "task", "decision"})
+        self.assertEqual(out["views"]["pitfall"]["state"], "leads_found")
+        curated = [row for row in self.leads(out, "pitfall") if row["evidence"] == "curated_note"]
+        self.assertEqual(len(curated), 1)
+        self.assertEqual((curated[0]["kinds"], curated[0]["freshness"]), (["curated_scar"], "current"))
+        self.assertIn("@", curated[0]["ref"])
+        asset = self.assets(out)[0]
+        self.assertEqual((asset["name"], asset["kind"], asset["freshness"]),
+                         ("export-guide", "guide", "current"))
+        self.assertNotIn("body", asset)
+        # Asset headers follow the first view round, never replace the evidence.
+        self.assertLess(max(out["results"].index(row) for row in self.leads(out)), out["results"].index(asset))
+
+    def test_layer_raw_keeps_curated_memory_out(self):
+        self.raw_session([("user", "Add the export button to the table toolbar.")])
+        self.session([self.note(title="Export lock order"), self.asset(name="export-guide")])
+        out = self.investigate("export", "--layer", "raw")
+        self.assertEqual(self.assets(out), [])
+        self.assertEqual([row for row in self.leads(out) if row["evidence"] == "curated_note"], [])
+        self.assertNotIn("journal", out["coverage"])
+        self.assertEqual(out["scope"]["layers"], ["raw"])
+
+    def test_layer_notes_assets_skips_raw_scans_and_prior_work(self):
+        self.raw_session([("user", "Add the export button to the table toolbar.")])
+        self.session([self.note(title="Export lock order")])
+        out = self.investigate("export", "--layer", "notes,assets")
+        self.assertEqual(out["scope"]["layers"], ["notes", "assets"])
+        self.assertEqual([row for row in out["results"] if row["section"] == "prior_work"], [])
+        self.assertEqual(out["views"]["task"]["state"], "not_searched")
+        self.assertNotIn("recordings", out["coverage"])
+        self.assertEqual(out["scope"]["providers"], ["journal"])
+        self.assertEqual(len([row for row in self.leads(out) if row["evidence"] == "curated_note"]), 1)
+
+    def test_layer_assets_returns_headers_only(self):
+        self.session([self.asset(name="export-guide")])
+        out = self.investigate("export", "--layer", "assets")
+        self.assertEqual([row["section"] for row in out["results"]], ["asset"])
+        self.assertEqual(out["scope"]["layers"], ["assets"])
+
+    def test_invalid_layer_is_refused(self):
+        p = invoke(["investigate", "export", "--layer", "notes,memories", "--repo", str(self.repo),
+                    "--cache", str(self.cache)], env={name: None for name in ENV_DROP})
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("--layer takes raw, notes, assets", p.stderr + p.stdout)
+
+    def test_fresh_note_suppresses_the_raw_lead_it_cites(self):
+        self.raw_session([("user", "The export endpoint must never return HTML.")])
+        before = self.investigate("export")
+        raw = self.leads(before, "invariant")[0]
+        self.session([self.note(title="Export HTML ban", kind="invariant", cites=(raw["ref"],))])
+        after = self.investigate("export")
+        self.assertNotIn(raw["ref"], [row["ref"] for row in after["results"] if row["section"] == "lead"])
+        self.assertEqual(after["coverage"]["selection"]["suppressed"].get("covered_by_note"), 1)
+
+    def test_curated_note_outranks_a_bare_assistant_claim(self):
+        self.raw_session([("user", "How should the export store settings?"),
+                          ("assistant", "We will go with localStorage for the export settings.")])
+        self.session([self.note(title="Export settings decision", kind="decision",
+                                summary="Export keeps settings")])
+        out = self.investigate("export")
+        decisions = self.leads(out, "decision")
+        self.assertEqual(decisions[0]["evidence"], "curated_note")
+        claim = next(row for row in decisions if row["evidence"] == "assistant_claim")
+        self.assertLess(out["results"].index(decisions[0]), out["results"].index(claim))
+
+    def test_inspect_preflight_lists_curated_memory_first(self):
+        self.session([self.note(title="Export lock order"), self.asset(name="export-guide")])
+        out = self.run_cli("inspect", "src/app.py", "--intent", "change", "--recordings", str(self.archive),
+                           "--format", "json")
+        preflight = [row for row in out["results"] if row["section"] == "preflight"]
+        self.assertEqual([row["kind"] for row in preflight[:2]], ["curated_note", "curated_asset"])
+        self.assertEqual(preflight[0]["freshness"], "current")
+
+    def test_table_format_marks_drifted_notes(self):
+        self.session([self.note(title="Export lock order"), self.asset(name="export-guide")])
+        (self.repo / "src" / "app.py").write_text("def main():\n    return 3\n")
+        p = invoke(["investigate", "export", "--recordings", str(self.archive), "--max-bytes", "60000",
+                    "--format", "table", "--repo", str(self.repo), "--cache", str(self.cache)],
+                   env={name: None for name in ENV_DROP})
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("[drifted]", p.stdout)
+        self.assertIn("export-guide", p.stdout)
+
+    def test_operations_stay_ten(self):
+        from helper.operations import OPERATIONS
+        self.assertEqual(len(OPERATIONS), 10)
+
+
 if __name__ == "__main__":
     unittest.main()

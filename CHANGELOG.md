@@ -2,6 +2,15 @@
 
 One entry per release. A release bumps `VERSION` and adds one entry here.
 
+## [0.5.29] - unreleased
+
+- `investigate --layer raw|notes|assets` (comma-separated or repeatable; default all three) selects memory layers. This is the single new CLI flag, allowed by operator amendment to the standing "no new CLI flags" constraint (D165); the 10-operation set and the envelope are unchanged.
+- Layer 2 notes join the four evidence views as `evidence: "curated_note"` leads (`scar`/`quirk` → pitfall, `invariant` → invariant, `decision` → decision); layer 3 assets are header-only `section: "asset"` rows (name, trigger, summary, freshness) placed right after the first view round — `body` is read only through `show <cite>`.
+- Ranking puts fresh curated memory first (tier 0), drifted notes next (1), direct raw records (2), stale/unverified notes (3) and bare assistant claims last (4); a fresh note that cites a raw lead's ref suppresses that duplicate (`suppressed.covered_by_note`).
+- `--layer notes,assets` skips Git commits/changes and the recording scan entirely (`prior_work` empty, `views.task.state: "not_searched"`); `--layer raw` never loads the journal provider.
+- `inspect --intent change` lists curated notes and assets bound to the targets first in its `preflight` brief; `--format table` shows asset name/trigger and marks `[drifted]`/`[stale]`/`[unverified]` notes.
+- `investigate` reports `scope.layers` and `scope.providers` so a layer-limited run is visible in the envelope.
+
 ## [0.5.28] - unreleased
 
 - New stateless `journal` provider (Layer 2 `notes` and Layer 3 `assets` SQL tables, `retention='transient'`, `keys=('cite',)`): every row is rebuilt per invocation from Pi session JSONL `toolResult` records a curator accepted (`isError` false with a matching `details.schema`). Nothing is persisted and nothing is written into the analyzed repository.
