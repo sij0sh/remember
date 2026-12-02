@@ -8,8 +8,8 @@ import json
 import os
 import re
 
-from . import (cite, commit_links, commit_rank, episode_links, error_signatures, evidence_candidates, message_segments,
-               operation_facts, reconciliation)
+from . import (cite, commit_links, commit_rank, episode_links, error_signatures, evidence_candidates, journal,
+               message_segments, operation_facts, reconciliation)
 from .budget import check
 from .graph_store import canonical_path, digest
 from .options import ScanOptions
@@ -19,6 +19,8 @@ from .records import new_scope
 from .target_history import CORRECTION, relative
 
 CATEGORIES = ("pitfall", "invariant", "task", "decision")
+# Memory layers a caller may read (D165). Raw is today's evidence; notes and assets are curated.
+LAYERS = ("raw", "notes", "assets")
 EXCERPT = 240
 ACTIVE_SHARE = 4  # the active recording may use at most 1/4 of the scan byte allowance
 
@@ -278,6 +280,8 @@ class Packet:
         # Internal per-lead facts, never emitted: exchange key, prose digest, unmatched-outside-repo flag.
         self.exchange, self.digests, self.pending, self.requests = {}, {}, set(), {}
         self.prior, self.seed_coverage = [], {}
+        # Curated Layer 3 headers, emitted after the first view round (D164).
+        self.assets = []
 
     def suppress(self, reason):
         self.suppressed[reason] = self.suppressed.get(reason, 0) + 1
@@ -522,6 +526,50 @@ class Packet:
                 self.unfinished(recording, operations, witnesses)
             self.expand(operations, witnesses)
 
+    def curate(self, notes, assets, notes_on=True, assets_on=True):
+        """Active curated memory beside raw leads: notes into their view, assets as headers (D164).
+
+        A fresh note that cites a raw lead's ref replaces it; a stale note never hides evidence.
+        """
+        seeds = [item["value"] for item in self.seeds if item["kind"] == "sha"]
+        if notes_on:
+            for item in journal.match(journal.active(notes), self.words, self.paths, self.errors, seeds):
+                self.note_lead(item)
+        if assets_on:
+            for item in journal.match(journal.active(assets), self.words, self.paths, self.errors, seeds):
+                row = item["row"]
+                if row["freshness"] == "missing":
+                    continue
+                self.assets.append({"section": "asset", "id": row["cite"], "name": row.get("name"),
+                                    "kind": row.get("kind"), "freshness": row["freshness"],
+                                    "trigger_when": row.get("trigger_when"), "summary": row.get("summary"),
+                                    "match_bases": item["match_bases"] or ["repo_context"],
+                                    "matched": item["matched"], "ref": row["cite"],
+                                    "meaning": "curated asset header; run show on the ref for the body"})
+        covered = {str(value) for row in journal.active(notes) if row["freshness"] in journal.FRESH
+                   for value in row.get("source_cites") or ()}
+        for key, lead in list(self.leads.items()):
+            if covered and lead.get("ref") in covered:
+                self.leads.pop(key, None)
+                self.pending.discard(key)
+                self.suppress("covered_by_note")
+
+    def note_lead(self, item):
+        """One curated note as a lead: excerpt, freshness and cite, with no raw-only fields invented."""
+        row = item["row"]
+        text = row.get("summary") or row.get("rule") or row.get("title") or ""
+        lead = {"section": "lead", "id": row["cite"], "categories": [journal.CATEGORIES.get(row.get("kind"), "decision")],
+                "kinds": ["curated_" + str(row.get("kind"))], "excerpt": text, "evidence": "curated_note",
+                "freshness": row["freshness"], "title": row.get("title"), "rule": row.get("rule"),
+                "match_bases": item["match_bases"] or ["repo_context"], "matched": item["matched"],
+                "goal_hits": sum(word in " ".join(str(row.get(name) or "") for name in
+                                                  ("title", "summary", "rule")).lower() for word in self.words),
+                "applicability": "repository", "relations": {}, "ref": row["cite"],
+                "meaning": "curated note; read it with show before acting on it"}
+        self.leads[("note", row["cite"])] = lead
+        self.exchange[("note", row["cite"])] = (None, None)
+        self.requests[("note", row["cite"])] = (None, None)
+
     def expand(self, operations, witnesses):
         """One hop (D132): leads in a seed-matched exchange gain `exchange`; with a seed commit, `commit`."""
         seeded = {}
@@ -690,6 +738,13 @@ def _dimension_view(dims):
     return {k: {"evidence_presence": v["evidence_presence"], "outcome": v["outcome"]} for k, v in dims.items()}
 
 
+def evidence_rank(lead):
+    """Fresh curated memory first, direct raw records next, stale notes after them, claims last (D164)."""
+    if lead.get("evidence") == "curated_note":
+        return {"current": 0, "drifted": 1}.get(lead.get("freshness"), 3)
+    return 2 if (lead["evidence"] in ("human", "tool_observation") or "assistant_finding" in lead["kinds"]) else 4
+
+
 def rank_key(lead):
     # The active request leads the task view; other active-session evidence is already in the agent's
     # context, so archive leads rank ahead of it.
@@ -701,12 +756,14 @@ def rank_key(lead):
     raw_tool_only = lead["kinds"] == ["failed_operation"]
     flagged = bool(lead["relations"].get("corrects") or lead["relations"].get("later_rejection")
                    or "unverified_request" in lead["kinds"] or "assistant_finding" in lead["kinds"])
-    return (applic, tier(lead["match_bases"]), -lead["goal_hits"], direct, raw_tool_only, not flagged)
+    return (applic, tier(lead["match_bases"]), -lead["goal_hits"], evidence_rank(lead), direct, raw_tool_only,
+            not flagged)
 
 
-def order(leads, prior):
+def order(leads, prior, assets=()):
     """Round robin: one lead per category (pitfall, invariant, task, decision), a repo-context slot,
-    the strongest prior-work row, then further rounds preferring unseen recordings at equal rank."""
+    the strongest prior-work row, then further rounds preferring unseen recordings at equal rank.
+    Curated asset headers follow the first view round (D164)."""
     pools = {}
     ranked = sorted(leads, key=lambda r: r["ref"])
     ranked.sort(key=lambda r: r.get("timestamp") or "", reverse=True)
@@ -726,8 +783,8 @@ def order(leads, prior):
             if lead.get("session") not in seen:
                 return lead
         return live[0]
-    first = True
-    while any(lead["id"] not in taken for pool in pools.values() for lead in pool) or prior:
+    first, pending_assets = True, list(assets)
+    while any(lead["id"] not in taken for pool in pools.values() for lead in pool) or prior or pending_assets:
         seen = set()
         round_rows = []
         for category in CATEGORIES:
@@ -742,6 +799,9 @@ def order(leads, prior):
                 taken.add(extra["id"])
                 round_rows.append(extra)
         out += round_rows
+        if first and pending_assets:
+            out += pending_assets
+            pending_assets = []
         if prior:
             out.append(prior.pop(0))
         first = False
@@ -842,12 +902,46 @@ def _graph(providers, goal):
     return providers.graph
 
 
-def collect(args, providers, deadline, goal, paths, errors, sessions=True, graph=None):
+def layers(args):
+    """Memory layers to read: `--layer raw,notes,assets` (comma-separated or repeatable); default all (D165)."""
+    chosen = []
+    for value in getattr(args, "layer", None) or ():
+        for item in str(value).split(","):
+            item = item.strip().lower()
+            if not item:
+                continue
+            if item not in LAYERS:
+                raise ValueError(f"--layer takes {', '.join(LAYERS)}; got {item!r}")
+            if item not in chosen:
+                chosen.append(item)
+    return tuple(chosen) or LAYERS
+
+
+def curated_preflight(providers, target_paths):
+    """Curated notes and assets bound to the inspected paths, ahead of heuristic scars (D164)."""
+    if providers is None:
+        return []
+    rows = []
+    for table, kind in (("notes", "note"), ("assets", "asset")):
+        for item in journal.match(journal.active(providers.tables.get(table, [])), (), target_paths, ()):
+            row = item["row"]
+            if row["freshness"] == "missing":
+                continue
+            excerpt = (row.get("rule") or row.get("summary")) if kind == "note" else                 f"{row.get('trigger_when')}: {row.get('summary')}"
+            rows.append({"section": "preflight", "kind": f"curated_{kind}", "id": row["cite"],
+                         "freshness": row["freshness"], "excerpt": excerpt, "ref": row["cite"],
+                         "basis": "curated memory bound to this path; read it with show"})
+    return rows
+
+
+def collect(args, providers, deadline, goal, paths, errors, sessions=True, graph=None, layers=LAYERS):
     """Shared lifecycle: freeze the active frontier, seed, one scheduled scan, classify. Returns (packet, active state)."""
+    raw, curated = "raw" in layers, [name for name in ("notes", "assets") if name in layers]
     packet = Packet(providers, goal, paths, errors)
-    packet.prior = prior_work(goal, providers) if goal else []
-    if not sessions:
-        return packet, {"state": "not_searched"}
+    packet.prior = prior_work(goal, providers) if goal and raw else []
+    state = {"state": "not_searched"}
+    if not (sessions and raw):
+        return _curated(packet, providers, curated, goal, raw)
     identity = identify(args, providers)
     state, active = identity, None
     if identity.get("file"):
@@ -873,9 +967,18 @@ def collect(args, providers, deadline, goal, paths, errors, sessions=True, graph
     packet.finish()
     providers.load({"episodes"})
     packet.link(providers)
-    if goal:
-        packet.prior = prior_work(goal, providers)  # requests need the loaded commit links
-    return packet, state
+    return _curated(packet, providers, curated, goal, raw, state)
+
+
+def _curated(packet, providers, curated, goal, raw, state=None):
+    """Add the curated layers; a scanned raw run refreshes prior work once recordings are loaded."""
+    if curated:
+        providers.load({"notes", "assets"})
+        packet.curate(providers.tables.get("notes", []), providers.tables.get("assets", []),
+                      notes_on="notes" in curated, assets_on="assets" in curated)
+    if raw and goal and state is not None:
+        packet.prior = prior_work(goal, providers)
+    return packet, state if state is not None else {"state": "not_searched"}
 
 
 def frontier_token(state, active):

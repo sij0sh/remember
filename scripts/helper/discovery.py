@@ -127,8 +127,9 @@ def candidate_files(options, scope, roots=None):
             for base, dirs, files in os.walk(path, followlinks=False):
                 base_path = Path(base)
                 skip_chunks = base_path.name == "logs" and base_path.parent.name == ".system_generated"
+                # Curator sessions under _journal/ must never crowd a normal recording scan (D159).
                 dirs[:] = sorted(d for d in dirs if not Path(base, d).is_symlink()
-                                 and d not in (".git", "node_modules", ".venv")
+                                 and d not in (".git", "node_modules", ".venv", "_journal")
                                  and not (skip_chunks and d == "chunks"))
                 for name in sorted(files):
                     candidate = Path(base, name)

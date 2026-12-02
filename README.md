@@ -4,7 +4,7 @@
 
 You probably already know why a memory system is essential to a harness. There are many solutions out there as is, but most come with their own can of worms. A second system requires maintaince and can do more harm than good when it gets one detail wrong or if they attempt to hold the harness's hand too much.
 
-remember skips the notes. Each call rebuilds a SQLite database from what already exists: current source, Git history, and the session recordings your harness writes (pi, Codex, Claude Code, DeepSeek Harness, Antigravity). The agent asks its own questions. Nothing is stored to keep in sync.
+remember skips the notes. Each call rebuilds a SQLite database from what already exists: current source, Git history, and the session recordings your harness writes (pi, Codex, Claude Code, DeepSeek Harness, Antigravity). The agent asks its own questions. Nothing is stored to keep in sync. Curated notes and assets obey the same rule: if you enable the background curator, its accepted results are re-projected from the archive on every call instead of living in a memory database.
 
 ```mermaid
 flowchart LR
@@ -20,7 +20,7 @@ flowchart LR
 | Memory files | remember |
 |---|---|
 | Someone writes and curates notes | Evidence derived from source, Git and recordings |
-| Notes drift as code changes | Rebuilt every call from current state |
+| Notes drift as code changes | Rebuilt every call; curated notes report `freshness` against the live tree |
 | Fixed set of answers | Agent writes ad hoc SQL for the question at hand |
 | Summaries mix requests, claims and outcomes | Human requests, agent claims, tool outcomes and commits stay separate |
 | A stale note reads as fact | Every result carries refs, coverage and gaps |
@@ -94,9 +94,37 @@ python3 "$S/remember.py" query "SELECT text, cite FROM events WHERE role='user' 
 python3 "$S/remember.py" query 'SELECT path, count(*) AS n FROM changes GROUP BY path ORDER BY n DESC LIMIT 10'
 ```
 
-Tables: `nodes`, `edges`, `files`, `gaps`, `commits`, `changes`, `file_status`, `commit_links`, `events`, `sessions`, `operations`, `checkpoints`, `summaries`, `summary_items`, `summary_refs`, `edit_hunks`, `edit_symbols`, `message_segments`, `episodes`, `episode_links`, `file_observations`, `change_observations`. SQL is read-only, built-in SQLite. See [runtime contracts](references/runtime.md).
+Tables: `nodes`, `edges`, `files`, `gaps`, `commits`, `changes`, `file_status`, `commit_links`, `events`, `sessions`, `operations`, `checkpoints`, `summaries`, `summary_items`, `summary_refs`, `edit_hunks`, `edit_symbols`, `message_segments`, `episodes`, `episode_links`, `file_observations`, `change_observations`, `notes`, `assets`. SQL is read-only, built-in SQLite. See [runtime contracts](references/runtime.md).
 
 `summaries`, `summary_items` and `summary_refs` decode recorded Pi Shadow checkpoints, Pi rendered/native compactions and Claude standard summaries as attributed claims: exact section/subfield text, claimed status, snapshot-scoped citations and lifecycle (`custom_only` vs canonical compaction installation). They are claims, not outcomes; `summary_refs` resolves Pi `E####` labels only inside the recorded prepared branch and reports missing snapshots instead of guessing.
+
+### Curated layers: notes and assets
+
+Evidence has three layers. `raw` is everything above: source, Git and recorded sessions. `notes` are curated scars, invariants, decisions and quirks; `assets` are curated guides, runbooks and `micro_skill` entrypoints with a trigger condition and a body.
+
+Both curated layers follow the same rule as everything else: they are projected per call from Pi session JSONL `toolResult` records a curator accepted (`isError` false, with a matching `details.schema`), and dropped after the call. Nothing is persisted, and nothing is written into the repository. Curator sessions live under `_journal/` in the Pi archive, so normal recording scans never see them, yet `show <cite>` still resolves them.
+
+```bash
+python3 "$S/remember.py" query "SELECT name, kind, freshness, trigger_when FROM assets"
+python3 "$S/remember.py" query "SELECT kind, freshness, title FROM notes WHERE lifecycle = 'active'"
+python3 "$S/remember.py" investigate retry backoff --layer notes,assets --format table
+```
+
+`--layer raw|notes|assets` (comma-separated or repeatable, default all three) applies to `investigate`. Without `raw` it loads neither `commits` nor `changes` and skips the recording scan, which makes `--layer notes,assets` a fast curated read; `scope.layers` and `scope.providers` report what was read.
+
+Curated rows carry two independent axes. `lifecycle` is append-only: `active`, `superseded` (a later row names it in `supersedes`) or `invalidated` (a tombstone retired it). `freshness` compares the digests the curator recorded against the live tree: `current`, `drifted`, `stale`, `unverified`, plus `missing`/`modified` for a `micro_skill` entrypoint. In `investigate`, a fresh note ranks above direct raw evidence and a stale one below it; a fresh note that cites a raw lead suppresses that duplicate.
+
+The background curator is **off by default**. Enable it with `"journal": {"enabled": true}` in `settings.json`, or `REMEMBER_CURATE=1`:
+
+| Variable | Purpose |
+|---|---|
+| `REMEMBER_CURATE` | `1` enables curation, `0` disables it |
+| `REMEMBER_NO_CURATE` | `1` blocks every spawn; always set in the curator's own environment |
+| `REMEMBER_CURATOR_CMD` | Replace the runner command (default `node <skill>/scripts/curate.mjs`) |
+| `REMEMBER_CURATOR_MODEL`, `REMEMBER_CURATOR_THINKING` | Replace the model and thinking level (default `commandcode/deepseek/deepseek-v4.1-flash` at `low`) |
+| `REMEMBER_CURATOR_COOLDOWN`, `REMEMBER_CURATOR_TIMEOUT` | Replace the per-`(target, HEAD)` cooldown (1800 s) and wall clock (60 s) |
+
+A curator run is detached and non-blocking: `investigate`/`inspect` answer first, and only when a gate trips (a matched note is `drifted`/`stale`, or two or more pitfall/decision leads are uncited by any active note) and the cooldown lock is free. The run reads one `<= 32 KiB` evidence packet, writes only its own Pi session under `_journal/`, and never edits the repository. Without Node, the Pi SDK or credentials the spawn fails into the cache log and the answer is unchanged.
 
 ### Built-in operations
 
@@ -181,6 +209,7 @@ dsh `.jsonl.zstd` recordings need a zstd decoder: Python 3.14+ includes one; on 
 | Graph cache | `$XDG_CACHE_HOME/remember` or `~/.cache/remember` | One source snapshot per repository, replaced when source changes; idle repositories deleted after 14 days |
 | Exclusions | Built-in defaults plus `.rememberignore` | Globs excluded from capture |
 | Capture limits | 20,000 files, 1 MiB per file, 32 MiB total | Bounds for one capture |
+| Journal curator | `settings.json` `journal` (`enabled: false`) | Background curation: model, thinking level, runner command, cooldown and timeout; locks and log stay in the cache |
 
 Use `--repo DIR` for another repository, `--cache DIR` to relocate the cache, `--snapshot ID` to reuse the current capture. `remember.py describe` lists commands and schemas.
 

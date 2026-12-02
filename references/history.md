@@ -63,6 +63,13 @@
 - Pinned targets use pinned text, never today's line numbers; file-only associations stay labeled.
 - Git and recording coverage differ: `not_searched`, `unavailable`, `partial` or `searched` (possibly no matches).
 
+## Curated memory
+
+- `notes` (scar, invariant, decision, quirk) and `assets` (guide, runbook, micro_skill) are curated; both rebuild per invocation from accepted curator results, so nothing persists. A curated row is a lead, not a rule.
+- `notes` join the four views as `evidence: "curated_note"`; `assets` are header-only `section: "asset"` rows. Read a body with `show <cite>`.
+- Freshness vs the live tree: `current`, `drifted`, `stale`, `unverified`; a stale note never hides raw evidence.
+- `supersedes` is append-only: a tombstone retires its target, cycles keep the newest row, forks yield.
+
 ## Activity
 
 - `activity TARGET` selects recorded operations for one exact file or symbol, in lane order, then `file_observation` and `change` rows.

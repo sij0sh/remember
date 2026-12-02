@@ -2,8 +2,8 @@
 from pathlib import Path
 import os
 from types import SimpleNamespace
-from . import (catalog, cite, commit_links, edit_hunks, episode_links, file_observations, message_segments, git_file_history, graph_cli, graph_queries,
-                operation_facts, repo_files, summaries)
+from . import (catalog, cite, commit_links, edit_hunks, episode_links, file_observations, journal, message_segments,
+                git_file_history, graph_cli, graph_queries, operation_facts, repo_files, summaries)
 from .engine import Input
 from .root_map import parse_root_map, remap
 from .git_resolve import GitResolver
@@ -193,7 +193,7 @@ class Providers:
         self.episodes = None
         for key in ("events", "rows", "sessions", "operations", "checkpoints", "summaries", "summary_items",
                     "summary_refs", "commit_links", "episodes", "episode_links", "message_segments",
-                    "file_observations", "change_observations"):
+                    "file_observations", "change_observations", "notes", "assets"):
             self.tables.pop(key, None)
         self.load({"recordings", "operations", "checkpoints", "commit_links"})
 
@@ -336,6 +336,12 @@ class Providers:
         self.tables["file_observations"], self.tables["change_observations"] = rows, changes
         coverage["complete"] = coverage["complete"] and self.coverage["operations"]["complete"]
         self.coverage["observations"] = coverage
+
+    def load_journal(self):
+        notes, assets, coverage = journal.build(self.args, self.recordings, self.store.root, self.resolver,
+                                                self.graph)
+        self.tables["notes"], self.tables["assets"] = notes, assets
+        self.coverage["journal"] = coverage
 
     def load_checkpoints(self):
         rows, coverage = operation_facts.checkpoints(self.recordings, self.cache)

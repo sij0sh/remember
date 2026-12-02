@@ -2,6 +2,40 @@
 
 One entry per release. A release bumps `VERSION` and adds one entry here.
 
+## [0.5.31] - unreleased
+
+The 3-layer journal arc (`raw` / `notes` / `assets`) in one release summary; each slice keeps its own entry below.
+
+- 0.5.28 — stateless `journal` provider: the `notes` and `assets` SQL tables (`retention='transient'`, `keys=('cite',)`), `_journal` isolation from normal recording discovery, append-only `supersedes` lifecycle (cycles, forks, tombstones, cross-repo rejection), code-bound freshness, and unclipped `show <asset_cite>`.
+- 0.5.29 — three-layer retrieval: `investigate --layer raw|notes|assets` (the one new flag, operator-approved), notes ranked into the unchanged four views with `covered_by_note` dedup, header-only asset rows after the first round, and curated notes first in the `inspect --intent change` pre-flight.
+- 0.5.30 — gated read-through curation: the `settings.json` `journal` block (`enabled: false`), `stale_hit` and `uncurated_signal_cluster` gates, the atomic per-`(target, HEAD)` cooldown lock, the `<= 32 KiB` packet, and a stdlib detached spawn with `REMEMBER_NO_CURATE=1`.
+- 0.5.31 — `scripts/curate.mjs`, the Pi SDK v1.7.0 runner: bare `ResourceLoader`, `noTools: "all"`, inline `journal_note`/`journal_asset` tools whose gates throw (so Pi records `isError: true`), one prompt bounded by a wall clock and call/error caps; plus `SKILL.md`/`README.md` journal documentation and decisions D156–D170. `ModelRuntime.create` receives `authPath`/`modelsPath` (it takes no `agentDir`), and note synthesis fields are length-bounded.
+
+## [0.5.30] - unreleased
+
+- Read-through curation is opt-in: `settings.json` gains a `journal` block (`enabled: false`, `model`, `thinking`, `command`, `cooldown_seconds`, `timeout_seconds`) with `REMEMBER_CURATE`, `REMEMBER_CURATOR_MODEL`, `REMEMBER_CURATOR_THINKING`, `REMEMBER_CURATOR_CMD` and `REMEMBER_CURATOR_TIMEOUT` overrides. Defaults stay `commandcode/deepseek/deepseek-v4.1-flash` at thinking `low`.
+- `curate_trigger` decides in memory whether a curator run is warranted: the `stale_hit` gate (an active note is `drifted`/`stale`) and the `uncurated_signal_cluster` gate (two or more pitfall/decision leads no active note cites). Only `investigate` and `inspect` evaluate them, and `REMEMBER_NO_CURATE=1` (set in every child, and by the test harness by default) blocks recursion.
+- An atomic per-`(target, HEAD)` cooldown lock, the `<= 32 KiB` evidence packet and `curate.log` live under the cache store path — never in the analyzed repository. The spawn is a stdlib `Popen` detached from the foreground (`start_new_session`), with curator sessions defaulting to `<pi root>/_journal/--<cwd slug>--`; a missing Node or failing curator never changes the answer.
+- `tests/support.py:invoke` defaults `REMEMBER_NO_CURATE=1`, so no test can spawn a background model unless it asks for one.
+
+## [0.5.29] - unreleased
+
+- `investigate --layer raw|notes|assets` (comma-separated or repeatable; default all three) selects memory layers. This is the single new CLI flag, allowed by operator amendment to the standing "no new CLI flags" constraint (D165); the 10-operation set and the envelope are unchanged.
+- Layer 2 notes join the four evidence views as `evidence: "curated_note"` leads (`scar`/`quirk` → pitfall, `invariant` → invariant, `decision` → decision); layer 3 assets are header-only `section: "asset"` rows (name, trigger, summary, freshness) placed right after the first view round — `body` is read only through `show <cite>`.
+- Ranking puts fresh curated memory first (tier 0), drifted notes next (1), direct raw records (2), stale/unverified notes (3) and bare assistant claims last (4); a fresh note that cites a raw lead's ref suppresses that duplicate (`suppressed.covered_by_note`).
+- `--layer notes,assets` skips Git commits/changes and the recording scan entirely (`prior_work` empty, `views.task.state: "not_searched"`); `--layer raw` never loads the journal provider.
+- `inspect --intent change` lists curated notes and assets bound to the targets first in its `preflight` brief; `--format table` shows asset name/trigger and marks `[drifted]`/`[stale]`/`[unverified]` notes.
+- `investigate` reports `scope.layers` and `scope.providers` so a layer-limited run is visible in the envelope.
+
+## [0.5.28] - unreleased
+
+- New stateless `journal` provider (Layer 2 `notes` and Layer 3 `assets` SQL tables, `retention='transient'`, `keys=('cite',)`): every row is rebuilt per invocation from Pi session JSONL `toolResult` records a curator accepted (`isError` false with a matching `details.schema`). Nothing is persisted and nothing is written into the analyzed repository.
+- `journal` has no provider dependencies: `SELECT ... FROM notes` loads neither graph nor recordings. `--recordings` scans the named archive directly (including `_journal` subdirectories); with no archive named, each configured Pi root's `_journal` tree is read.
+- Curator sessions under `_journal/` are invisible to normal recording discovery, so they never crowd `--max-recordings` or appear as `events`, yet `show <cite>` still resolves them.
+- Lifecycle is append-only: `supersedes` chains, multi-node cycles (`cycles_broken`), concurrent forks (`forks_resolved`), `invalidate`/`deprecate` tombstones and dangling targets (`unresolved_supersedes`) resolve over `(created_at, cite)`; rows from another repository are rejected by the shared Git common-directory `repo_id`.
+- Freshness is code-bound: recorded digests are compared against the live tree (`current`, `drifted`, `stale`, `unverified`), and a `micro_skill` entrypoint reports `missing`/`modified`. An absent `_journal` reports `complete: True` with zero rows.
+- `show <cite>` on a curated `journal_note`/`journal_asset` result expands its paired tool call unclipped, so a full 8 KiB asset `body` is disclosed only on demand.
+
 ## [0.5.27] - unreleased
 
 - Python imports resolve through roots the project declares, read statically (`python_roots`): pytest `pythonpath` (`pyproject.toml`, `pytest.ini`, `setup.cfg`), setuptools `package-dir`/`packages.find.where`, and literal `sys.path.insert/append` in test files (scoped to that file's folder). Rule `python_declared_root`, tried only after the conventional roots. Bootstrapped test suites (e.g. `tests/support.py` adding `scripts/`) now get TESTS edges.

@@ -163,6 +163,8 @@ GRAPH_ARGS = (
     arg("goal", ops=INVESTIGATE, nargs="*", help="Goal words; omit for repository orientation"),
     arg("--path", ops=INVESTIGATE, action="append", default=[], help="Exact repository-relative path (may be historical); repeatable"),
     arg("--error", ops=INVESTIGATE, action="append", default=[], help="Literal error text; repeatable"),
+    arg("--layer", ops=INVESTIGATE, action="append", default=[],
+        help="Memory layers to read: raw, notes, assets (comma-separated or repeatable; default all three)"),
     arg("--session", ops=INVESTIGATE, help="Active task anchor: returned event JSON ref or cite token"),
     arg("--frontier", ops=INVESTIGATE + TARGET_HISTORY, help=argparse.SUPPRESS),
     arg("--plan", ops=INVESTIGATE, action="store_true", help="Describe retrieval steps without loading providers"),

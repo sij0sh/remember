@@ -5,5 +5,13 @@
     "claude-code": ["~/.claude/projects"],
     "dsh": ["~/.dsh/sessions"],
     "antigravity": ["~/.gemini/antigravity-cli/brain", "~/.gemini/antigravity/brain"]
+  },
+  "journal": {
+    "enabled": false,
+    "model": "commandcode/deepseek/deepseek-v4.1-flash",
+    "thinking": "low",
+    "command": null,
+    "cooldown_seconds": 1800,
+    "timeout_seconds": 60
   }
 }
