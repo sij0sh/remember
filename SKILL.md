@@ -49,7 +49,7 @@ The active session is excluded automatically (pass `--include-current` only if y
 
 Curated memory is projected, never stored: `notes` (scar, invariant, decision, quirk) and `assets` (guide, runbook, micro_skill) are rebuilt each call from Pi sessions a curator already accepted under `_journal/`, so nothing is kept and nothing is written into the repository. `--layer raw|notes|assets` (comma-separated or repeatable, default all three) chooses what `investigate` reads; without `raw` it skips Git commits and the recording scan, so `--layer notes,assets` is the fast curated read.
 
-The curator is off by default (`settings.json` `"journal": {"enabled": false}`); enable it with `"enabled": true` or `REMEMBER_CURATE=1`. `REMEMBER_CURATOR_CMD` replaces the runner, `REMEMBER_CURATOR_MODEL` / `REMEMBER_CURATOR_THINKING` replace the model (default `commandcode/deepseek/deepseek-v4.1-flash` at `low`), and `REMEMBER_NO_CURATE=1` blocks every spawn. A curated note is a lead, not a rule: check `freshness` and read it with `show <cite>`.
+The curator is off by default (`settings.json` `"journal": {"enabled": false}`); enable it with `"enabled": true` or `REMEMBER_CURATE=1`. `REMEMBER_CURATOR_CMD` replaces the runner, `REMEMBER_CURATOR_MODEL` / `REMEMBER_CURATOR_THINKING` replace the model (default `meta/muse-spark-1.3-contributor` at `high`), and `REMEMBER_NO_CURATE=1` blocks every spawn. A curated note is a lead, not a rule: check `freshness` and read it with `show <cite>`.
 
 ## Rules
 

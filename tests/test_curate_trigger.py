@@ -29,7 +29,7 @@ Path(os.environ["FAKE_OUT"]).write_text(json.dumps(seen))
 
 
 def config(**overrides):
-    base = {"enabled": True, "model": "commandcode/deepseek/deepseek-v4.1-flash", "thinking": "low",
+    base = {"enabled": True, "model": "meta/muse-spark-1.3-contributor", "thinking": "high",
             "command": None, "cooldown_seconds": 1800, "timeout_seconds": 60}
     base.update(overrides)
     return base
@@ -97,10 +97,10 @@ class ConfigTests(unittest.TestCase):
     def write(self, block):
         self.settings.write_text(json.dumps({"journal": block}))
 
-    def test_defaults_ship_disabled_at_low_thinking(self):
+    def test_defaults_ship_disabled_at_high_thinking(self):
         cfg = curate_trigger.settings()
-        self.assertEqual((cfg["enabled"], cfg["thinking"]), (False, "low"))
-        self.assertEqual(cfg["model"], "commandcode/deepseek/deepseek-v4.1-flash")
+        self.assertEqual((cfg["enabled"], cfg["thinking"]), (False, "high"))
+        self.assertEqual(cfg["model"], "meta/muse-spark-1.3-contributor")
         self.assertEqual(cfg["command"], None)
 
     def test_settings_block_and_env_overrides(self):
@@ -185,8 +185,8 @@ class SpawnTests(CooldownTests):
         seen = self.seen()
         argv = seen["argv"]
         self.assertEqual(argv[argv.index("--repo") + 1], str(self.store.root))
-        self.assertEqual(argv[argv.index("--model") + 1], "commandcode/deepseek/deepseek-v4.1-flash")
-        self.assertEqual(argv[argv.index("--thinking") + 1], "low")
+        self.assertEqual(argv[argv.index("--model") + 1], "meta/muse-spark-1.3-contributor")
+        self.assertEqual(argv[argv.index("--thinking") + 1], "high")
         self.assertEqual(argv[argv.index("--timeout") + 1], "60")
         self.assertEqual(argv[argv.index("--packet") + 1], decision["packet"])
         self.assertEqual(seen["no_curate"], "1")

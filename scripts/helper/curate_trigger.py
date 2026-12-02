@@ -23,7 +23,7 @@ MAX_LEADS, MAX_ENTRIES = 20, 40
 # One uncurated signal is a lead; two are a cluster worth a curator run (D168).
 CLUSTER = 2
 OPERATIONS = ("investigate", "inspect")
-DEFAULTS = {"enabled": False, "model": "commandcode/deepseek/deepseek-v4.1-flash", "thinking": "low",
+DEFAULTS = {"enabled": False, "model": "meta/muse-spark-1.3-contributor", "thinking": "high",
             "command": None, "cooldown_seconds": 1800, "timeout_seconds": 60}
 STALE = ("drifted", "stale")
 TRIGGERS = ("stale_hit", "uncurated_signal_cluster")

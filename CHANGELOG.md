@@ -2,6 +2,10 @@
 
 One entry per release. A release bumps `VERSION` and adds one entry here.
 
+## [0.5.33] - unreleased
+
+- Curator defaults switch to `meta/muse-spark-1.3-contributor` at thinking `high` (`commandcode/deepseek/deepseek-v4.1-flash` at `low` hit usage limits): `settings.json` `journal` block, `scripts/curate.mjs` `parseArgs`, and `curate_trigger.DEFAULTS` stay in sync, with docs updated.
+
 ## [0.5.31] - unreleased
 
 The 3-layer journal arc (`raw` / `notes` / `assets`) in one release summary; each slice keeps its own entry below.
