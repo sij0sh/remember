@@ -2,6 +2,15 @@
 
 One entry per release. A release bumps `VERSION` and adds one entry here.
 
+## [0.5.28] - unreleased
+
+- New stateless `journal` provider (Layer 2 `notes` and Layer 3 `assets` SQL tables, `retention='transient'`, `keys=('cite',)`): every row is rebuilt per invocation from Pi session JSONL `toolResult` records a curator accepted (`isError` false with a matching `details.schema`). Nothing is persisted and nothing is written into the analyzed repository.
+- `journal` has no provider dependencies: `SELECT ... FROM notes` loads neither graph nor recordings. `--recordings` scans the named archive directly (including `_journal` subdirectories); with no archive named, each configured Pi root's `_journal` tree is read.
+- Curator sessions under `_journal/` are invisible to normal recording discovery, so they never crowd `--max-recordings` or appear as `events`, yet `show <cite>` still resolves them.
+- Lifecycle is append-only: `supersedes` chains, multi-node cycles (`cycles_broken`), concurrent forks (`forks_resolved`), `invalidate`/`deprecate` tombstones and dangling targets (`unresolved_supersedes`) resolve over `(created_at, cite)`; rows from another repository are rejected by the shared Git common-directory `repo_id`.
+- Freshness is code-bound: recorded digests are compared against the live tree (`current`, `drifted`, `stale`, `unverified`), and a `micro_skill` entrypoint reports `missing`/`modified`. An absent `_journal` reports `complete: True` with zero rows.
+- `show <cite>` on a curated `journal_note`/`journal_asset` result expands its paired tool call unclipped, so a full 8 KiB asset `body` is disclosed only on demand.
+
 ## [0.5.27] - unreleased
 
 - Python imports resolve through roots the project declares, read statically (`python_roots`): pytest `pythonpath` (`pyproject.toml`, `pytest.ini`, `setup.cfg`), setuptools `package-dir`/`packages.find.where`, and literal `sys.path.insert/append` in test files (scoped to that file's folder). Rule `python_declared_root`, tried only after the conventional roots. Bootstrapped test suites (e.g. `tests/support.py` adding `scripts/`) now get TESTS edges.

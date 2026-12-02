@@ -1,6 +1,6 @@
 """Declarative public table catalog. Dependencies drive execution and schema help."""
 from dataclasses import dataclass
-from . import (commit_links, edit_hunks, episode_links, file_observations, git_file_history,
+from . import (commit_links, edit_hunks, episode_links, file_observations, git_file_history, journal,
                message_segments, operation_facts, repo_files, summaries)
 from .graph_queries import TABLES
 from .projection import FIELDS
@@ -83,6 +83,8 @@ CATALOG = {
                                  file_observations.CHANGE_GRAIN, ("change_id",), "transient"),
     "checkpoints": Table(operation_facts.CHECKPOINT_COLUMNS, "checkpoints", operation_facts.CHECKPOINT_GRAIN,
                          ("checkpoint_id",), "transient"),
+    "notes": Table(journal.NOTE_COLUMNS, "journal", journal.NOTE_GRAIN, ("cite",), "transient"),
+    "assets": Table(journal.ASSET_COLUMNS, "journal", journal.ASSET_GRAIN, ("cite",), "transient"),
     "summaries": Table(summaries.SUMMARY_COLUMNS, "summaries", summaries.SUMMARY_GRAIN,
                        ("summary_id",), "transient"),
     "summary_items": Table(summaries.ITEM_COLUMNS, "summaries", summaries.ITEM_GRAIN,
@@ -104,7 +106,7 @@ DEPENDENCIES = {"workflow": (), "graph": (), "recordings": (), "git": (), "links
                 "edits": ("recordings", "graph"), "operations": ("recordings",),
                 "checkpoints": ("recordings",), "summaries": ("checkpoints",), "segments": ("recordings",),
                 "episodes": ("recordings", "operations", "links"),
-                "observations": ("recordings", "operations"), "status": ()}
+                "observations": ("recordings", "operations"), "status": (), "journal": ()}
 
 
 def providers_for(names):
