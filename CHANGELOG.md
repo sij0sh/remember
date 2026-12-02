@@ -2,6 +2,15 @@
 
 One entry per release. A release bumps `VERSION` and adds one entry here.
 
+## [0.5.31] - unreleased
+
+The 3-layer journal arc (`raw` / `notes` / `assets`) in one release summary; each slice keeps its own entry below.
+
+- 0.5.28 — stateless `journal` provider: the `notes` and `assets` SQL tables (`retention='transient'`, `keys=('cite',)`), `_journal` isolation from normal recording discovery, append-only `supersedes` lifecycle (cycles, forks, tombstones, cross-repo rejection), code-bound freshness, and unclipped `show <asset_cite>`.
+- 0.5.29 — three-layer retrieval: `investigate --layer raw|notes|assets` (the one new flag, operator-approved), notes ranked into the unchanged four views with `covered_by_note` dedup, header-only asset rows after the first round, and curated notes first in the `inspect --intent change` pre-flight.
+- 0.5.30 — gated read-through curation: the `settings.json` `journal` block (`enabled: false`), `stale_hit` and `uncurated_signal_cluster` gates, the atomic per-`(target, HEAD)` cooldown lock, the `<= 32 KiB` packet, and a stdlib detached spawn with `REMEMBER_NO_CURATE=1`.
+- 0.5.31 — `scripts/curate.mjs`, the Pi SDK v1.7.0 runner: bare `ResourceLoader`, `noTools: "all"`, inline `journal_note`/`journal_asset` tools whose gates throw (so Pi records `isError: true`), one prompt bounded by a wall clock and call/error caps; plus `SKILL.md`/`README.md` journal documentation and decisions D156–D170. `ModelRuntime.create` receives `authPath`/`modelsPath` (it takes no `agentDir`), and note synthesis fields are length-bounded.
+
 ## [0.5.30] - unreleased
 
 - Read-through curation is opt-in: `settings.json` gains a `journal` block (`enabled: false`, `model`, `thinking`, `command`, `cooldown_seconds`, `timeout_seconds`) with `REMEMBER_CURATE`, `REMEMBER_CURATOR_MODEL`, `REMEMBER_CURATOR_THINKING`, `REMEMBER_CURATOR_CMD` and `REMEMBER_CURATOR_TIMEOUT` overrides. Defaults stay `commandcode/deepseek/deepseek-v4.1-flash` at thinking `low`.

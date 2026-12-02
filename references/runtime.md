@@ -4,6 +4,7 @@
 
 - `GOAL` must have descriptive words of 3 or more letters. Do not use only general verbs. If you omit `GOAL`, the tool gives an orientation of the repository.
 - `--path` adds one `signals PATH` expansion per path, max 3.
+- `--layer raw|notes|assets` (comma-separated or repeatable, default all three) selects memory layers. Without `raw` the tool skips Git commits/changes and the recording scan: `prior_work` is empty and `views.task.state` is `not_searched`. `scope.layers` and `scope.providers` show what was read; a spawned curator is reported as `scope.curation`.
 - `scope.archive_horizon` is the oldest commit or session that the tool scans. A "not found" result covers only this horizon.
 
 ## inspect
@@ -26,6 +27,8 @@
 ## Tables
 
 - Transient, per call: `message_segments`, `episodes`, `episode_links`, `file_observations`, `change_observations`.
+- Curated, transient, provider `journal` with no dependencies: `notes` and `assets` (`keys=(cite,)`). They project accepted Pi `journal_note/v1` / `journal_asset/v1` tool results, so `SELECT ... FROM notes` loads neither graph nor recordings.
+- `notes`/`assets` carry `lifecycle` (`active`, `superseded`, `invalidated`) and code-bound `freshness` (`current`, `drifted`, `stale`, `unverified`; assets add `missing`, `modified`). `body` is stored but never emitted in a recall row.
 - Leads: `match_bases`, `matched`, `via` replace `relevance`. Commit observations add `object_resolved`, `reachable_from_head`; only a resolved object is `git_fact`.
 
 ## show
