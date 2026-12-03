@@ -10,7 +10,7 @@ from support import TS_PARSER  # noqa: E402
 from test_import_targets import imp, resolve  # noqa: E402
 from test_stress_fixes import commit_all  # noqa: E402
 
-from helper import python_roots  # noqa: E402
+from helper.graph import python_roots  # noqa: E402
 
 BOOT_FORMS = {
     'ROOT = Path(__file__).resolve().parents[1]\nsys.path.insert(0, str(ROOT / "scripts"))\n': ["scripts"],

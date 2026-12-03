@@ -11,15 +11,16 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from graph_fixture import GraphCase
 from support import RUST_PARSER, TS_PARSER
-from helper.graph_store import Store, capture, read_file
-from helper.engine import SQLiteQuery
-from helper.graph_queries import TABLES, impact, reference
+from helper.graph.builtin import BuiltinGraphProvider
+from helper.graph.store import capture, read_file
+from helper.query.engine import SQLiteQuery
+from helper.graph.queries import TABLES, impact, reference
 
 
 class GraphTests(GraphCase):
     def test_directory_without_git_or_recordings(self):
         self.fixture()
-        with patch("helper.graph_store.git", return_value=None):
+        with patch("helper.graph.store.git_exec", return_value=None):
             graph = self.graph()
         self.assertEqual(graph.body["source"]["inventory"]["mode"], "directory")
         consumers, limits = graph.walk(graph.seeds("core.py", "file"), depth=3, impact=True)
@@ -47,7 +48,7 @@ class GraphTests(GraphCase):
     def test_history_never_scanned_by_graph(self):
         self.fixture()
         self.write("sessions/session.jsonl", '{"message":"do not trust this"}')
-        with patch("helper.discovery.candidate_files", side_effect=AssertionError("history scan")):
+        with patch("helper.ingest.discovery.candidate_files", side_effect=AssertionError("history scan")):
             graph = self.graph()
             self.assertTrue(graph.nodes)
 
@@ -217,7 +218,7 @@ class GraphTests(GraphCase):
         self.assertEqual(self.calls(self.graph()), {(("app.py", "build"), ("model.py", "Model"))})
 
     def test_missing_optional_parser_stays_visible(self):
-        from helper import code_symbols
+        from helper.graph import code_symbols
         self.write("app.ts", "import { save } from './store';\n")
         with patch.object(code_symbols, "symbols", side_effect=code_symbols.ParserUnavailable("test")):
             graph = self.graph()
@@ -230,7 +231,7 @@ class GraphTests(GraphCase):
             result = real_read(*args)
             self.write("a.py", "after = 2\n")
             return result
-        with patch("helper.graph_store.read_file", side_effect=changing):
+        with patch("helper.graph.store.read_file", side_effect=changing):
             result = capture(self.repo)
         self.assertFalse(result["inventory"]["stable"])
         self.assertEqual(result["files"][0]["state"], "changed_during_capture")
@@ -242,7 +243,7 @@ class GraphTests(GraphCase):
         other = self.home/"other"
         other.mkdir()
         (other/"a.py").write_text("x=1\n")
-        store = Store(other, self.cache)
+        store = BuiltinGraphProvider(other, self.cache)
         self.assertNotEqual(store.path, self.store.path)
         with self.assertRaises(ValueError):
             store.load(graph.snapshot)
@@ -400,7 +401,7 @@ class GraphTests(GraphCase):
         self.assertEqual(out["results"], [{"blob": {"encoding": "hex", "value": "00ff"}, "value": "inf"}])
 
     def test_envelope_coverage_reports_omitted_rows(self):
-        from helper.envelope import load_rows
+        from helper.core.envelope import load_rows
         self.write("a.py", "")
         out = self.cli("map", "--whole-repo-lines", "0", "--limit", "1", "--no-primer")
         _, coverage = load_rows(json.dumps(out))
@@ -481,7 +482,7 @@ class GraphTests(GraphCase):
 
     def test_cache_inside_repo_rejected(self):
         with self.assertRaises(ValueError):
-            Store(self.repo, self.repo/"cache")
+            BuiltinGraphProvider(self.repo, self.repo/"cache")
 
     def test_common_flags_before_action(self):
         self.fixture()

@@ -18,7 +18,8 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from helper import cite, discovery, runtime  # noqa: E402
+from helper.ingest import cite, discovery
+from helper.ops import runtime  # noqa: E402
 
 SCRIPT = str(ROOT / "scripts" / "remember.py")
 

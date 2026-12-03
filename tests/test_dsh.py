@@ -11,12 +11,13 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
-from helper import cite, edit_hunks, file_observations, operation_facts, zstd  # noqa: E402
-from helper.discovery import candidate_files  # noqa: E402
-from helper.options import DiscoveryOptions, ScanOptions  # noqa: E402
-from helper.profiles import detected, read_view  # noqa: E402
-from helper.reader import scan_file  # noqa: E402
-from helper.records import RecordCache, new_scope, read_ref, records  # noqa: E402
+from helper.ingest import cite, zstd
+from helper.facts import edit_hunks, file_observations, operation_facts  # noqa: E402
+from helper.ingest.discovery import candidate_files  # noqa: E402
+from helper.core.options import DiscoveryOptions, ScanOptions  # noqa: E402
+from helper.ingest.profiles import detected, read_view  # noqa: E402
+from helper.ingest.reader import scan_file  # noqa: E402
+from helper.ingest.records import RecordCache, new_scope, read_ref, records  # noqa: E402
 
 FIXTURE = ROOT / "tests/fixtures/recordings/dsh-slice1.jsonl"
 
@@ -173,7 +174,7 @@ class DshTests(unittest.TestCase):
             self.assertEqual(unknown[1], [])
             self.assertEqual(unknown[2]["files_compressed_unavailable"], 1)
             with mock.patch.object(zstd, "decoder_kind", return_value=None), \
-                    mock.patch("helper.discovery.default_recordings", return_value={"dsh": [Path(temp)]}):
+                    mock.patch("helper.ingest.discovery.default_recordings", return_value={"dsh": [Path(temp)]}):
                 groups = candidate_files(DiscoveryOptions(project=None), new_scope())
             dsh = next(group for group in groups if group[0] == "dsh")
             self.assertEqual(dsh[1], [])
@@ -206,7 +207,7 @@ class DshTests(unittest.TestCase):
                 cache = RecordCache()
                 self.assertEqual([cache.get(ref) for ref in refs], streamed)
                 self.assertEqual(opened.call_count, 1)
-            with mock.patch("helper.records.ZSTD_CACHE_BYTES", 0):
+            with mock.patch("helper.ingest.records.ZSTD_CACHE_BYTES", 0):
                 self.assertEqual([RecordCache().get(ref) for ref in refs], streamed)
 
     @unittest.skipUnless(shutil.which("zstd"), "zstd executable is required to build the compressed fixture")

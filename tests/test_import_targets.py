@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from helper import import_targets  # noqa: E402
+from helper.graph import import_targets  # noqa: E402
 
 
 def imp(path, language, module, qualname=None, parent=None, node_kind=None, name=None):

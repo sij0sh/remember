@@ -2,32 +2,45 @@
 
 Status: draft, inferred from source. Confirm before relying on it.
 
-`remember.py` is a thin entrypoint: it puts the repository root and `scripts/` on `sys.path` and calls
-`helper.runtime.main`. Every command rebuilds one in-memory SQLite database from source, Git and recordings,
-answers, then drops it. The only persisted state is one graph snapshot per repository in the cache.
+`remember.py` is a thin entrypoint: it puts `scripts/` on `sys.path` and calls `helper.ops.runtime.main`.
+Every command rebuilds one in-memory SQLite database from source, Git and recordings, answers, then drops
+it. The only persisted state is one graph snapshot per repository and graph provider in the cache.
 
 ## Flow
 
-1. `operations.py` declares each CLI operation; `runtime.py` parses, plans and routes it.
-2. `providers.py` loads only the providers a request names; `catalog.py` maps table to provider and orders them.
-3. `engine.py` builds the disposable SQLite connection from `Input` rows; `projection.py` holds row schemas.
-4. `envelope.py` wraps results with coverage and clipping; `delivery.py` pages and byte-fits the output.
-5. `continuations.py` encodes a re-run descriptor. Nothing is written to the analyzed repository.
-6. `checkpoint.py` emits retcon's `CuratedCheckpoint` v2 unpaged to stdout (no envelope).
+1. `ops/operations.py` declares each CLI operation; `ops/runtime.py` parses, plans and routes it.
+2. `query/providers.py` loads only the providers a request names; `query/catalog.py` orders them.
+3. `query/engine.py` builds the disposable SQLite connection from `Input` rows.
+4. `core/envelope.py` adds coverage and clipping; `core/delivery.py` pages and byte-fits output.
+5. `core/continuations.py` encodes a re-run descriptor. Nothing is written to the analyzed repository.
+6. `ops/checkpoint.py` emits retcon's `CuratedCheckpoint` v2 unpaged to stdout (no envelope).
 
-## Modules
+## Packages (`scripts/helper/`)
 
-| Group | Modules | Role |
+Imports point down only; `tests/test_layout.py` enforces it.
+
+| Package | May import | Role |
 |---|---|---|
-| Entry and runtime | `remember.py`, `runtime.py`, `operations.py`, `options.py`, `budget.py` | Route an operation, enforce deadlines and budgets |
-| Tables | `catalog.py`, `providers.py`, `engine.py`, `projection.py`, `bindings.py` | Declare tables, load providers lazily, execute SQL |
-| Output | `delivery.py`, `envelope.py`, `continuations.py`, `cite.py`, `graph_output.py` | Bounded output, coverage, citations, next-page refs |
-| Recordings | `discovery.py`, `reader.py`, `records.py`, `recording_scan.py`, `profiles.py`, `zstd.py`, `root_map.py` | Find and scan harness JSONL within caps; decode zstd |
-| Recorded facts | `operation_facts.py`, `file_observations.py`, `session_digests.py`, `edit_hunks.py`, `message_segments.py`, `summaries.py`, `reconciliation.py`, `error_signatures.py`, `episode_links.py` | Turn recorded events into typed, attributed facts |
-| Investigations | `investigate.py`, `orientation.py`, `signals.py`, `trace.py`, `target_history.py`, `session_show.py`, `evidence_candidates.py`, `commit_rank.py`, `whole_repo.py` | Compose evidence packets and views |
-| Source graph | `graph_store.py`, `graph_build.py`, `graph_queries.py`, `graph_cli.py`, `code_symbols.py`, `syntax_calls.py`, `import_targets.py`, `manifest_refs.py` | Capture one source snapshot and derive typed edges |
-| Git | `git_resolve.py`, `git_file_history.py`, `git_commands.py`, `commit_links.py`, `repo_files.py` | Read-only Git resolution, history and worktree state |
-| Layer 2 handoff | `checkpoint.py` | `CuratedCheckpoint` v2 for `retcon compile` |
+| `core/` | nothing | Paths, hashing, deadlines, options, envelope, delivery, continuations |
+| `ingest/` | core | Find, decode and scan harness recordings; row schemas; cites |
+| `git/` | core | Read-only Git resolution, commit/command parsing, file history |
+| `graph/` | core | `GraphProvider` protocol, snapshot store, built-in and external producers |
+| `facts/` | core, ingest, git, graph | Typed recorded facts, edit hunks, episodes, worktree files |
+| `query/` | all above | Table catalog, lazy providers, SQLite engine |
+| `ops/` | all above | CLI operations and evidence recipes |
+
+## Graph providers
+
+`graph/protocol.py` defines `GraphProvider` (`name`, `root`, `path`, `snapshot()`, `load()`,
+`freshness()`) and `validate_snapshot_body()`. remember always captures source (ignore rules, caps,
+digests); a provider only turns the capture into `nodes`, `edges`, `gaps`, `coverage`.
+
+- `BuiltinGraphProvider`: tree-sitter / Python ast producer (default).
+- `SubprocessGraphProvider`: `--graph-cmd CMD` or `$REMEMBER_GRAPH_CMD` (`$REMEMBER_GRAPH_ID` adds a
+  cache key). Runs CMD in the repo root with a JSON request on stdin (`root`, `files[{path, digest,
+  state, size}]`, `inventory`, `git`); stdout is `{nodes, edges, gaps, coverage[, producer]}`. Missing
+  capabilities belong in `gaps`. Bad exit, timeout or invalid snapshot exits 2; no fallback.
+  Snapshots are cached per command in a separate workspace.
 
 ## Invariants
 

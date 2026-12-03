@@ -2,6 +2,16 @@
 
 One entry per release. A release bumps `VERSION` and adds one entry here.
 
+## [0.5.36] - unreleased
+
+Boundary refactor, Phase 3: `scripts/helper/` is an acyclic package DAG with a swappable source-graph producer.
+
+- Packages: `core/` → `ingest/`, `git/`, `graph/` → `facts/` → `query/` → `ops/`; `tests/test_layout.py` fails on any upward import or stray top-level module. Entry is `helper.ops.runtime.main`. No compat shims.
+- Path anchors in `core/paths.py`; `canonical`/`digest`/`canonical_path`/`git_exec`/`content_text`/`value_text` in `core/util.py`.
+- Cycle/coupling breaks: `graph/classify.py` (`is_test`, `generated`), `graph/symbols.py` (parser half of `repo_files`), `facts/features.py` (`features`, `CORRECTION`), `probe` → `ingest/recording_scan`, `target_rows` → `ops/activity`, `get_graph`/`incomplete`/`table_rows` → `graph/queries`.
+- `GraphProvider` protocol + `validate_snapshot_body()` (`graph/protocol.py`); `BuiltinGraphProvider`; new `SubprocessGraphProvider` via `--graph-cmd CMD` / `$REMEMBER_GRAPH_CMD` (strict: failures exit 2, no fallback; per-provider cache workspace). Built-in producer identity now hashes every producer module (adds `manifest_refs`, `python_roots`), so old cached snapshots rebuild once.
+- `tests/test_graph_provider.py`: mirror-indexer parity across map/find/inspect/query/presets/checkpoint, caching/pinning, honest degradation, failure modes.
+
 ## [0.5.35] - unreleased
 
 Boundary refactor, Phase 1: `remember` is Layer 1 only (deterministic evidence; no LLM, no Node).

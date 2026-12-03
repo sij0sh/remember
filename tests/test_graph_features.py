@@ -2,7 +2,7 @@
 import json
 import unittest
 from graph_fixture import GraphCase
-from helper.graph_queries import impact
+from helper.graph.queries import impact
 from support import RUST_PARSER, TS_PARSER, invoke
 
 

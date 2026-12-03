@@ -8,7 +8,8 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from helper import catalog, runtime
+from helper.query import catalog
+from helper.ops import runtime
 from support import invoke
 
 FIXTURE = ROOT / "tests/fixtures/recordings/pi-slice1.jsonl"
@@ -94,7 +95,7 @@ class ActivityTests(unittest.TestCase):
 
     def test_path_activity_does_not_build_the_source_graph(self):
         args = self.args("activity", "src/app.py")
-        with patch("helper.graph_cli.get_graph", side_effect=AssertionError("source graph")):
+        with patch("helper.graph.queries.get_graph", side_effect=AssertionError("source graph")):
             document = runtime.Runtime(runtime.Request(args, tuple(["activity", "src/app.py"]), None)).execute().document
         self.assertEqual(document["operation"], "activity")
         self.assertTrue(document["results"])
@@ -115,7 +116,7 @@ class ActivityTests(unittest.TestCase):
 
     def test_operations_and_checkpoints_share_one_recording_scan(self):
         args = self.args("query", "SELECT count(*) AS n FROM operations CROSS JOIN checkpoints")
-        from helper import providers
+        from helper.query import providers
         original = providers.Providers.load_recordings
         calls = []
         def counted(instance):

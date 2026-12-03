@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from support import invoke  # noqa: E402
 from test_signals import Fixture, call, say, user  # noqa: E402
 
-from helper.episode_links import HARNESS_CONTEXT, revision_paths  # noqa: E402
+from helper.facts.episode_links import HARNESS_CONTEXT, revision_paths  # noqa: E402
 
 
 class UnitTests(unittest.TestCase):

@@ -9,9 +9,9 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
-from helper import continuations
-from helper.engine import SQLiteQuery
-from helper.runtime import Runtime, Request, parser, normalize
+from helper.core import continuations
+from helper.query.engine import SQLiteQuery
+from helper.ops.runtime import Runtime, Request, parser, normalize
 from support import invoke
 
 
@@ -214,7 +214,7 @@ class RuntimeTests(unittest.TestCase):
     def test_provider_registry_loads_once(self):
         argv=['query','SELECT n.name FROM nodes n JOIN files f USING(path)','--repo',str(self.repo),'--cache',str(self.cache)]
         args=normalize(parser().parse_args(argv),argv)
-        from helper import providers
+        from helper.query import providers
         original=providers.Providers.load_graph
         calls=[]
         def counted(p): calls.append(1);return original(p)
@@ -378,7 +378,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual([r['a'] for r in out['results']],['true','x','false'])
 
     def test_sqlite_memory_cap_is_a_query_error(self):
-        from helper import engine
+        from helper.query import engine
         with patch.object(engine, 'SQLITE_HEAP', 16 << 20), engine.SQLiteQuery({}, 20) as q:
             q.plan("WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n LIMIT 1000000) "
                    "SELECT printf('%0100d',x) FROM n ORDER BY random()")
@@ -422,8 +422,8 @@ class RuntimeTests(unittest.TestCase):
 
 class RegistryTests(unittest.TestCase):
     def test_every_parser_command_has_one_registered_route(self):
-        from helper.operations import OPERATIONS, graph_parser
-        from helper.runtime import ROUTES
+        from helper.ops.operations import OPERATIONS, graph_parser
+        from helper.ops.runtime import ROUTES
         import argparse
         def commands(p):
             return {n for a in p._actions if isinstance(a, argparse._SubParsersAction) for n in a.choices}

@@ -8,7 +8,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from helper.graph_store import CACHE_TTL_SECONDS, SCHEMA, Store, prune
+from helper.graph.builtin import BuiltinGraphProvider
+from helper.graph.store import CACHE_TTL_SECONDS, SCHEMA, prune
 
 
 class CacheTests(unittest.TestCase):
@@ -17,7 +18,7 @@ class CacheTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name) / "cache"
         (Path(tmp.name) / "repo").mkdir()
-        self.store = Store(Path(tmp.name) / "repo", self.base)
+        self.store = BuiltinGraphProvider(Path(tmp.name) / "repo", self.base)
 
     def age(self, key, seconds):
         path = self.store.path / (key.replace(":", "-") + ".json")

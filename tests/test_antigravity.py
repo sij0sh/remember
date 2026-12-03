@@ -11,14 +11,15 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
-from helper import antigravity, cite, commit_links, edit_hunks, file_observations, message_segments as ms  # noqa: E402
-from helper import operation_facts  # noqa: E402
-from helper.discovery import candidate_files  # noqa: E402
-from helper.git_resolve import GitResolver  # noqa: E402
-from helper.options import DiscoveryOptions, ScanOptions  # noqa: E402
-from helper.profiles import detected, read_view  # noqa: E402
-from helper.reader import scan_file  # noqa: E402
-from helper.records import RecordCache, new_scope, read_ref  # noqa: E402
+from helper.ingest import antigravity, cite
+from helper.facts import commit_links, edit_hunks, file_observations, message_segments as ms  # noqa: E402
+from helper.facts import operation_facts  # noqa: E402
+from helper.ingest.discovery import candidate_files  # noqa: E402
+from helper.git.resolve import GitResolver  # noqa: E402
+from helper.core.options import DiscoveryOptions, ScanOptions  # noqa: E402
+from helper.ingest.profiles import detected, read_view  # noqa: E402
+from helper.ingest.reader import scan_file  # noqa: E402
+from helper.ingest.records import RecordCache, new_scope, read_ref  # noqa: E402
 from support import invoke  # noqa: E402
 
 FIXTURE = ROOT / "tests/fixtures/recordings/antigravity-slice1.jsonl"
@@ -332,7 +333,7 @@ class AntigravityTests(unittest.TestCase):
             tok = cite.token(first_ev["ref"])
             self.assertTrue(tok.startswith(f"{CONV_ID}@1#"))
             self.assertEqual(read_ref(first_ev["ref"])["type"], "USER_INPUT")
-            with mock.patch("helper.cite.default_recordings", return_value={"antigravity": [app_dir / "brain"]}):
+            with mock.patch("helper.ingest.cite.default_recordings", return_value={"antigravity": [app_dir / "brain"]}):
                 cite._recording.cache_clear()
                 resolved = cite.resolve(tok)
                 self.assertEqual(resolved["file"], str(full.absolute()))

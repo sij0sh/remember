@@ -149,7 +149,7 @@ class OrientationTests(unittest.TestCase):
 
     def test_render_drops_commits_then_leads_and_names_it(self):
         sys.path.insert(0, str(ROOT / "scripts"))
-        from helper.orientation import render
+        from helper.ops.orientation import render
         data = {"views": {"pitfall": {"state": "leads_found", "eligible": 1}},
                 "leads": [{"category": c, "excerpt": c * 60, "ref": "r@1#abc"} for c in ("pitfall", "task")],
                 "commits": [{"sha": "f" * 40, "committed_at": None, "subject": "s" * 70, "files_changed": 1,

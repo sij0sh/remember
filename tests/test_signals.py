@@ -168,7 +168,7 @@ class SignalsTests(Fixture):
         self.assertIn("kinds", plan["plan"])
 
     def test_empty_nonzero_exit_is_not_a_failed_exchange(self):
-        from helper import signals
+        from helper.ops import signals
         result = {"file": "r", "offset": 9}
         ops = [{"operation_id": "o1", "recording_id": "r", "lane": "l", "turn": 1, "outcome": "failed",
                 "exit_code": 1, "tool": "bash", "result_ref": result, "call_ref": {"file": "r", "offset": 8}}]
@@ -324,7 +324,7 @@ class FixAndVerificationTests(Fixture):
 
     def test_bugfix_without_test_and_round_robin_order(self):
         import subprocess
-        from helper import signals
+        from helper.ops import signals
 
         def git(*args):
             subprocess.run(["git", "-C", str(self.repo), *args], check=True, capture_output=True, text=True)

@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from helper import episode_links
+from helper.facts import episode_links
 
 
 class Builder:
@@ -167,9 +167,9 @@ class TraceLinkTests(unittest.TestCase):
     def test_trace_emits_link_rows_and_episode_continuations(self):
         import json
         import tempfile
-        from helper.options import ScanOptions
-        from helper.reader import scan_file
-        from helper.records import new_scope
+        from helper.core.options import ScanOptions
+        from helper.ingest.reader import scan_file
+        from helper.ingest.records import new_scope
         from support import invoke
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)

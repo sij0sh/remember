@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from helper import reconciliation
+from helper.facts import reconciliation
 
 
 def operation(op_id, action, outcome, order, **extra):
@@ -219,7 +219,7 @@ class GitVerifyTests(unittest.TestCase):
     def test_verify_separates_resolution_and_reachability(self):
         import subprocess
         import tempfile
-        from helper.git_resolve import GitResolver
+        from helper.git.resolve import GitResolver
         with tempfile.TemporaryDirectory() as temp:
             def git(*args):
                 return subprocess.run(["git", "-C", temp, "-c", "user.name=t", "-c", "user.email=t@t", *args],
