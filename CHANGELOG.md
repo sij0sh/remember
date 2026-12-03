@@ -2,6 +2,15 @@
 
 One entry per release. A release bumps `VERSION` and adds one entry here.
 
+## [0.5.35] - unreleased
+
+Boundary refactor, Phase 1: `remember` is Layer 1 only (deterministic evidence; no LLM, no Node).
+
+- Removed: `journal.py`, `curate_trigger.py`, `scripts/curate.mjs`, their tests, `test_workflow_journals.py`, the `settings.json` `journal` block, `notes`/`assets` tables, `investigate --layer`, curated ranking tiers/`covered_by_note`, asset rows, curated `inspect` preflight, `scope.layers`/`scope.providers`/`scope.curation`, `_journal` discovery skip, `journal_*` unclipped `show`, and the `_engine` `workflow_*`/`recon_*` stubs. Archived at tag `archive/pre-journal-split`.
+- New `checkpoint GOAL` operation (no `verified_invariants`; opt-in `verified_pitfalls` only): unpaged retcon `CuratedCheckpoint` v2 JSON on stdout (`remember.py checkpoint ... | retcon compile --cwd . --stdout`). Schema + retcon fixtures vendored in `tests/schemas/`; `tests/schema_check.py` validates from the schema itself.
+- New `session_digests` table: one row per session with per-prompt-clipped `user_prompts` (2k/24k), `commit_messages` (4k/16k), and JSON `files_modified` (edits/writes incl. new files + linked commits' adds/changes; deletions omitted).
+- Dead code dropped: `commit_links._shas`, `edit_hunks.parse_unified`, `investigate.LEAD_KINDS`, `repo_files.FILE_GRAIN`.
+
 ## [0.5.34] - unreleased
 
 - `investigate` ranking now sorts the evidence tier before the match tier in `rank_key`: a fresh curated note outranks any raw lead and a stale one never hides raw evidence, even when the raw lead carries the stronger match basis (a goal-only fresh scar previously lost to `resolved`/path-backed raw leads). This makes the code match the documented tier order (fresh < direct raw < bare claims). Failing-first test `test_fresh_curated_scar_outranks_resolved_raw_lead`.

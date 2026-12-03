@@ -13,8 +13,7 @@ answers, then drops it. The only persisted state is one graph snapshot per repos
 3. `engine.py` builds the disposable SQLite connection from `Input` rows; `projection.py` holds row schemas.
 4. `envelope.py` wraps results with coverage and clipping; `delivery.py` pages and byte-fits the output.
 5. `continuations.py` encodes a re-run descriptor. Nothing is written to the analyzed repository.
-6. `journal.py` projects the curated layers from accepted Pi `toolResult` records; `curate_trigger.py` may
-   spawn `curate.mjs` detached to write more. Every journal row is rebuilt per invocation.
+6. `checkpoint.py` emits retcon's `CuratedCheckpoint` v2 unpaged to stdout (no envelope).
 
 ## Modules
 
@@ -24,11 +23,11 @@ answers, then drops it. The only persisted state is one graph snapshot per repos
 | Tables | `catalog.py`, `providers.py`, `engine.py`, `projection.py`, `bindings.py` | Declare tables, load providers lazily, execute SQL |
 | Output | `delivery.py`, `envelope.py`, `continuations.py`, `cite.py`, `graph_output.py` | Bounded output, coverage, citations, next-page refs |
 | Recordings | `discovery.py`, `reader.py`, `records.py`, `recording_scan.py`, `profiles.py`, `zstd.py`, `root_map.py` | Find and scan harness JSONL within caps; decode zstd |
-| Recorded facts | `operation_facts.py`, `file_observations.py`, `edit_hunks.py`, `message_segments.py`, `summaries.py`, `reconciliation.py`, `error_signatures.py`, `episode_links.py` | Turn recorded events into typed, attributed facts |
+| Recorded facts | `operation_facts.py`, `file_observations.py`, `session_digests.py`, `edit_hunks.py`, `message_segments.py`, `summaries.py`, `reconciliation.py`, `error_signatures.py`, `episode_links.py` | Turn recorded events into typed, attributed facts |
 | Investigations | `investigate.py`, `orientation.py`, `signals.py`, `trace.py`, `target_history.py`, `session_show.py`, `evidence_candidates.py`, `commit_rank.py`, `whole_repo.py` | Compose evidence packets and views |
 | Source graph | `graph_store.py`, `graph_build.py`, `graph_queries.py`, `graph_cli.py`, `code_symbols.py`, `syntax_calls.py`, `import_targets.py`, `manifest_refs.py` | Capture one source snapshot and derive typed edges |
 | Git | `git_resolve.py`, `git_file_history.py`, `git_commands.py`, `commit_links.py`, `repo_files.py` | Read-only Git resolution, history and worktree state |
-| Curated memory | `journal.py`, `curate_trigger.py`, `curate.mjs` | Project notes/assets; gate and spawn the detached curator |
+| Layer 2 handoff | `checkpoint.py` | `CuratedCheckpoint` v2 for `retcon compile` |
 
 ## Invariants
 
@@ -38,10 +37,6 @@ answers, then drops it. The only persisted state is one graph snapshot per repos
 - Recordings are untrusted data: text stays in the source file and results carry refs, coverage and gaps.
 - Static edges are possible links; tests are candidates and are never executed.
 - Each view reports `leads_found`, `none_found_in_scanned_scope`, `not_searched` or `unavailable`.
-- Workflow and recon tables exist only when the deprecated `_engine` package is installed. Without it they
-  are empty and `workflow` coverage is `unavailable`; there is no fallback journal reader.
-- Three memory layers: `raw` (source, Git and recorded evidence), `notes` (curated scars, invariants,
-  decisions, quirks) and `assets` (curated guides and runbooks). The journal layers are **not** persisted:
-  every row is recomputed from accepted curator tool results, so the skill stays stateless.
-- Read-through curation is opt-in, gated, detached and recursive-safe: a curator child runs with
-  `REMEMBER_NO_CURATE=1` and can never trigger another.
+- Layer 1 only: deterministic evidence, no LLM calls, no Node. Curation/session execution belong to Layer 3
+  consumers (old code at tag `archive/pre-journal-split`); retcon (Layer 2) consumes `checkpoint`.
+- `tests/schemas/curated-checkpoint.v2.json` is a byte copy of retcon's schema; update both together.

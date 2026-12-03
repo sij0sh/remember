@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://retcon.local/schemas/curated-checkpoint.v2.json",
+  "title": "CuratedCheckpoint",
+  "description": "retcon compiler input. Mirrors src/manifest.ts CuratedCheckpoint; enforced at runtime by validateCheckpoint().",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "task", "recommended_thinking", "files", "closing_anchor"],
+  "$defs": {
+    "nonEmpty": { "type": "string", "minLength": 1 },
+    "stringList": { "type": "array", "items": { "$ref": "#/$defs/nonEmpty" } }
+  },
+  "properties": {
+    "schema_version": { "const": 2 },
+    "repo": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "root": { "$ref": "#/$defs/nonEmpty" },
+        "head": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
+        "branch": { "type": "string" },
+        "dirty": { "type": "boolean" }
+      }
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["goal"],
+      "properties": {
+        "goal": { "$ref": "#/$defs/nonEmpty" },
+        "targets": { "$ref": "#/$defs/stringList" },
+        "write_paths": { "$ref": "#/$defs/stringList" }
+      }
+    },
+    "recommended_thinking": { "enum": ["off", "low", "high", "max"] },
+    "files": { "$ref": "#/$defs/stringList" },
+    "baseline_cmd": { "$ref": "#/$defs/nonEmpty" },
+    "verified_invariants": { "$ref": "#/$defs/stringList" },
+    "verified_pitfalls": { "$ref": "#/$defs/stringList" },
+    "verification_state": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status", "text"],
+        "properties": {
+          "status": { "enum": ["verified", "unverified"] },
+          "text": { "$ref": "#/$defs/nonEmpty" }
+        }
+      }
+    },
+    "continuation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["goal", "approach", "next"],
+      "properties": {
+        "goal": { "type": "string" },
+        "approach": { "type": "string" },
+        "next": { "type": "string" }
+      }
+    },
+    "orient_think": { "type": "string" },
+    "closing_anchor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["say"],
+      "properties": {
+        "think": { "type": "string" },
+        "say": { "$ref": "#/$defs/nonEmpty" }
+      }
+    },
+    "options": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxReadBytes": { "type": "integer", "minimum": 1 },
+        "prompt_style": { "enum": ["plain", "contract", "prose"] }
+      }
+    }
+  }
+}

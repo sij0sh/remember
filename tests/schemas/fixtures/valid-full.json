@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "repo": { "root": "/tmp/repo", "head": "d1c4448", "branch": "main", "dirty": false },
+  "task": { "goal": "Fix rounding in money.js", "targets": ["src/money.js"], "write_paths": ["src/money.js"] },
+  "recommended_thinking": "high",
+  "files": ["src/money.js", "test/money.test.js"],
+  "baseline_cmd": "node --test test/money.test.js",
+  "verified_invariants": ["Amounts are integer cents."],
+  "verified_pitfalls": ["toFixed() rounds half-to-even on some inputs."],
+  "verification_state": [
+    { "status": "verified", "text": "Bug reproduces on 1.005." },
+    { "status": "unverified", "text": "Fix keeps invoice totals stable." }
+  ],
+  "continuation": { "goal": "Correct rounding", "approach": "Round on cents", "next": "Edit money.js" },
+  "orient_think": "Check money.js first.",
+  "closing_anchor": { "think": "Baseline red.", "say": "Context loaded. Next: implement." },
+  "options": { "maxReadBytes": 32000, "prompt_style": "contract" }
+}

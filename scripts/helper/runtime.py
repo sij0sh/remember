@@ -12,7 +12,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import (audit_presets, catalog, continuations, curate_trigger, delivery, commit_rank, episode_links,
+from . import (audit_presets, catalog, checkpoint, continuations, delivery, commit_rank, episode_links,
                file_observations, graph_cli, investigate, manifest_refs, repo_files, session_show, signals,
                target_history, trace)
 from .bindings import parse_params, parse_types, types_for
@@ -68,9 +68,9 @@ def normalize_prefix(argv):
 
 def normalize(args, argv):
     args = derive(args)
-    if args.action in ("query", "inspect", "show", "activity", "signals", "trace", "investigate"):
+    if args.action in ("query", "inspect", "show", "activity", "signals", "trace", "investigate", "checkpoint"):
         policy = POLICIES[args.budget]
-        if args.action == "investigate":
+        if args.action in ("investigate", "checkpoint"):
             # Old work is the point of prior_work: always read the deep commit window (cheap).
             policy = {**policy, "max_commits": POLICIES["deep"]["max_commits"]}
         for key, value in policy.items():
@@ -243,8 +243,7 @@ class Runtime:
     @staticmethod
     def _preflight_brief(graph, target_paths, leads, history_rows, providers, sessions):
         """Compact pre-flight brief for inspect --intent change: manifests, scars, regression history, commit requests."""
-        # Curated memory bound to these paths comes first: it is the reviewed form of the same evidence (D164).
-        brief = investigate.curated_preflight(providers, target_paths)
+        brief = []
         for match in manifest_refs.contract_matches(graph.body["source"]["files"], target_paths):
             brief.append({
                 "section": "preflight", "kind": "manifest_contract", "source_manifest": match["manifest"],
@@ -502,8 +501,6 @@ class Runtime:
         compact = target_history.compact(history['results'])
         leads = investigate.order(list(packet.leads.values()), [])
         views = investigate.views(leads, providers, not args.no_sessions)
-        if args.intent == 'change':
-            providers.load({"notes", "assets"})
         preflight = (self._preflight_brief(graph, target_paths, leads, history['results'], providers,
                                            not args.no_sessions)
                      if args.intent == 'change' else [])
@@ -558,28 +555,14 @@ class Runtime:
                 "Read the rest of the target source", "expansion"))
         if node.get('path'):
             next_items.append(self.signals_ref(node['path']))
-        curation = self.curate("inspect", ("raw", "notes", "assets"), goal=name, paths=target_paths,
-                               head=investigate.git_scope(providers).get("head"),
-                               notes=providers.tables.get("notes", []), assets=providers.tables.get("assets", []),
-                               leads=leads)
         document = {"operation": "inspect", "target": node, "views": views, "results": rows, "steps": steps,
                     "coverage": coverage,
                     "scope": {"intent": args.intent, "snapshot": graph.snapshot, "retention": "transient",
                               "active": {k: v for k, v in active_state.items() if k != "sha256"}},
                     "status": "partial" if any(c.get('complete') is False for c in coverage.values()) else "ok", "next": next_items}
-        if curation:
-            document["scope"]["curation"] = curation
         return Result(document, digest([graph.snapshot, history['results'], history['coverage'], leads,
                                         providers.coverage.get('recordings', {}).get('signature'),
                                         active_state.get('end'), active_state.get('sha256')]), argv)
-
-    def curate(self, operation, layers, **evidence):
-        """Spawn a detached curator when the gates pass; a curator problem never changes this result."""
-        try:
-            decision = curate_trigger.maybe_spawn(self.store, operation, layers, **evidence)
-        except (OSError, ValueError):
-            return None
-        return decision if decision.get("spawned") else None
 
     def signals_ref(self, path):
         """Executable `signals PATH` expansion carrying this request's recording scope (D72)."""
@@ -736,24 +719,21 @@ class Runtime:
             raise ValueError("investigate GOAL needs descriptive words (3+ letters, not only generic verbs like 'add');"
                              " omit GOAL for repository orientation")
         paths = investigate.validate_paths(args.path)
-        layers = investigate.layers(args)
         if args.plan:
             return Result({"operation": "investigate", "results": investigate.plan(),
                            "plan": {"budget": args.budget, "sessions": not args.no_sessions,
                                     "limits": {k: getattr(args, k) for k in POLICIES[args.budget]},
                                     "graph": "not used"}})
-        raw = "raw" in layers
         providers = Providers(args, self.store, deadline)
-        if raw:
-            providers.load({"commits", "changes"})
+        providers.load({"commits", "changes"})
         packet, active_state = investigate.collect(args, providers, deadline, goal, paths, args.error,
-                                                   sessions=not args.no_sessions, layers=layers)
+                                                   sessions=not args.no_sessions)
         active = packet.active
         deadline.check()
         leads = list(packet.leads.values())
         prior = packet.prior
-        rows = investigate.order(leads, prior, packet.assets)
-        views = investigate.views(leads, providers, raw and not args.no_sessions)
+        rows = investigate.order(leads, prior)
+        views = investigate.views(leads, providers, not args.no_sessions)
         recordings = providers.coverage.get("recordings", {})
         coverage = {name: {k: v for k, v in item.items() if k not in ("gaps", "signature")}
                     for name, item in providers.coverage.items()}
@@ -762,7 +742,6 @@ class Runtime:
                                  "meaning": "suppression is selection policy, not a scan gap"}
         active_scope = {k: v for k, v in active_state.items() if k not in ("sha256",)}
         scope = {"repo": self.store.root, "git": investigate.git_scope(providers), "paths": paths,
-                 "layers": list(layers), "providers": providers.loaded,
                  "goal_terms": packet.words, "errors": args.error, "active": active_scope,
                  "archive_horizon": commit_rank.horizon(providers.tables.get("commits", []), providers.tables.get("sessions", [])),
                  "retention": "transient",
@@ -775,17 +754,10 @@ class Runtime:
             argv = continuations.replace_option(argv, '--session', None)
         recover = self.recovery(argv, "Rescan with the deep recording and commit allowance") if partial else None
         expansions = [self.signals_ref(path) for path in paths[:3]]
-        # Read-through curation: opt-in, gated, detached, and never part of this answer (D168).
-        curation = self.curate("investigate", layers, goal=goal, paths=paths, errors=args.error,
-                               head=(scope["git"] or {}).get("head") if isinstance(scope["git"], dict) else None,
-                               notes=providers.tables.get("notes", []), assets=providers.tables.get("assets", []),
-                               leads=rows)
-        if curation:
-            scope["curation"] = curation
         document = {"operation": "investigate", "status": "partial" if partial else "ok", "views": views,
                     "results": rows, "coverage": coverage, "scope": scope,
                     "next": ([recover] if recover else []) + expansions}
-        signature = digest([goal, paths, args.error, layers, rows, views, recordings.get("signature"),
+        signature = digest([goal, paths, args.error, rows, views, recordings.get("signature"),
                             active_state.get("end"), active_state.get("sha256"), scope["git"]])
         return Result(document, signature, argv)
 
@@ -915,7 +887,21 @@ def run_graph(args, argv, expected):
     return 0
 
 
-ROUTES = {"runtime": run_runtime, "describe": run_describe, "graph": run_graph}
+def run_checkpoint(args, argv, expected):
+    """Raw CuratedCheckpoint v2 on stdout: no envelope, no paging, so it pipes into `retcon compile`."""
+    for key, value in {"plan": False, "session": None, "frontier": None}.items():
+        setattr(args, key, getattr(args, key, value))
+    runtime = Runtime(Request(args, tuple(argv)))
+
+    def history():
+        with Deadline(30) as deadline:
+            return runtime.investigate(deadline).document["results"]
+    doc = checkpoint.build(args, runtime.store, GitResolver(), history)
+    sys.stdout.write(json.dumps(doc, indent=2) + "\n")
+    return 0
+
+
+ROUTES = {"runtime": run_runtime, "describe": run_describe, "graph": run_graph, "checkpoint": run_checkpoint}
 
 
 def main(argv=None):

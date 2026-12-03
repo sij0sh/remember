@@ -14,7 +14,6 @@ from pathlib import PurePosixPath
 
 from . import code_symbols, import_targets
 
-FILE_GRAIN = "one current worktree path"
 ITEM_GRAIN = "one function, type, container or import binding in a parsed source file"
 FILE_COLUMNS = {"repo_id": "VARCHAR", "worktree": "VARCHAR", "path": "VARCHAR", "dir": "VARCHAR",
                 "name": "VARCHAR", "ext": "VARCHAR", "language": "VARCHAR", "file_type": "VARCHAR",

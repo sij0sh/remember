@@ -64,16 +64,10 @@ class Result:
         return json.loads(self.stdout)
 
 
-# Read-through curation is opt-in and must never fire from a test unless the test asks for it.
-CURATION_OFF = "REMEMBER_NO_CURATE"
-
-
 def invoke(argv, stdin=None, env=None, cwd=None):
     """Run one CLI request in this process and capture its file-descriptor-free output."""
     argv = [str(value) for value in argv]
     env = dict(env or {})
-    if CURATION_OFF not in env and "REMEMBER_CURATE" not in env:
-        env[CURATION_OFF] = "1"
     out, err = Output(), io.StringIO()
     settings = (Path(env["TRACE_SESSIONS_SETTINGS"])
                 if env and env.get("TRACE_SESSIONS_SETTINGS") else discovery.SETTINGS)

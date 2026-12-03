@@ -42,17 +42,12 @@ def expand(value):
                         and e["kind"] == "user_message" and e.get("request_origin") == "human"), None)
     if request is not None:
         keys.add((request["ref"]["offset"], request["ref"]["item"]))
-    # A curated journal result discloses its whole body through its paired call, not a preview (D161).
-    disclosed = None
-    if target.get("tool") in ("journal_note", "journal_asset"):
-        pair = target.get("call_ref") if target.get("kind") == "tool_result" else target.get("result_ref")
-        disclosed = (pair.get("offset"), pair.get("item", 0)) if isinstance(pair, dict) else None
     rows = []
     for e in events:
         point = (e["ref"]["offset"], e["ref"]["item"])
         if point not in keys:
             continue
-        row = clean(e, None if e is target or point == disclosed else SimpleNamespace(preview_chars=300))
+        row = clean(e, None if e is target else SimpleNamespace(preview_chars=300))
         rows.append({**row, "cite": cite.token(e["ref"]), **({"selected": True} if e is target else {})})
     reasons = incomplete({"scope": scope}, scope)
     return {"operation": "show", "status": "partial" if reasons else "ok", "results": rows,
