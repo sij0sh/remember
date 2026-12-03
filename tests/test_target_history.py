@@ -12,10 +12,11 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
-from helper import graph_cli, runtime, target_history
+from helper import runtime, target_history
+from helper.graph import queries as graph_queries
 from helper.operations import derive
 from helper.edit_hunks import anchor
-from helper.graph_store import Store
+from helper.graph.builtin import BuiltinGraphProvider
 from helper.core.budget import Deadline
 from helper.providers import Providers
 from support import invoke
@@ -90,10 +91,10 @@ class TargetHistoryTests(unittest.TestCase):
 
     def history(self, target="a.py::target", *argv):
         args = self.args("inspect", target, "--recordings", str(self.archive), *argv)
-        store = Store(args.repo, args.cache)
+        store = BuiltinGraphProvider(args.repo, args.cache)
         providers = Providers(args, store, Deadline(30))
         providers.load({"events"})
-        return target_history.run(args, store, lambda *a: graph_cli.get_graph(*a),
+        return target_history.run(args, store, lambda *a: graph_queries.get_graph(*a),
                                   scanned=(providers.recordings, providers.session_coverage()))
 
     def compact(self, *argv):
@@ -224,7 +225,7 @@ class TargetHistoryTests(unittest.TestCase):
         self.assertFalse(any("UNIQUE_PRIVATE_REQUEST" in p.read_text() for p in self.cache.rglob("*.json")))
 
     def test_exact_file_avoids_full_graph_capture(self):
-        with patch("helper.graph_cli.get_graph", side_effect=AssertionError("full graph")):
+        with patch("helper.graph.queries.get_graph", side_effect=AssertionError("full graph")):
             self.assertEqual(self.history("a.py")["target"]["path"], "a.py")
             self.assertEqual(self.history("a.py::target")["target"]["qualname"], "target")
 

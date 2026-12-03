@@ -2,7 +2,8 @@
 import os
 from types import SimpleNamespace
 from . import (catalog, cite, commit_links, edit_hunks, episode_links, file_observations, message_segments,
-                git_file_history, graph_cli, graph_queries, operation_facts, repo_files, session_digests, summaries)
+               git_file_history, operation_facts, repo_files, session_digests, summaries)
+from .graph import queries as graph_queries
 from .engine import Input
 from .root_map import parse_root_map, remap
 from .git_resolve import GitResolver
@@ -67,9 +68,8 @@ class Providers:
                      list(definition.columns), definition.columns, definition.grain)
 
     def load_graph(self):
-        self.graph = graph_cli.get_graph(self.store, self.args)
-        for item in graph_queries.inputs(self.graph):
-            self.tables[item.name] = item.rows
+        self.graph = graph_queries.get_graph(self.store, self.args)
+        self.tables.update(graph_queries.table_rows(self.graph))
         self.tables["files"] = [{**row, "content": row.get("text"),
                                   "lines": len(row["text"].splitlines()) if row.get("text") is not None else None,
                                   "language": (self.graph.files.get(row["path"]) or {}).get("language")}
@@ -82,7 +82,7 @@ class Providers:
             item = {**self.graph.public(node), "kind": node.get("symbol_kind"), "repo_id": self.store.root}
             self.items_by_path.setdefault(item["path"], []).append(item)
         doc = self.graph.document("query", [])
-        gaps = graph_cli.incomplete(doc, self.graph)
+        gaps = graph_queries.incomplete(doc, self.graph)
         self.coverage["graph"] = {"complete": not gaps, "incomplete_reasons": sorted({g["area"] for g in gaps}),
                                   "snapshot": self.graph.snapshot, "gaps": len(self.graph.body["gaps"])}
 

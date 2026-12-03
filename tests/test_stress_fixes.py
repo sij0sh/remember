@@ -11,10 +11,11 @@ from graph_fixture import GraphCase  # noqa: E402
 from support import invoke  # noqa: E402
 from test_signals import Fixture, bash, call, user  # noqa: E402
 
-from helper import graph_build, manifest_refs  # noqa: E402
+from helper.graph import manifest_refs  # noqa: E402
+from helper.graph import classify  # noqa: E402
 from helper.episode_links import path_tokens  # noqa: E402
 from helper.core.graph_output import render_table  # noqa: E402
-from helper.graph_queries import _domain_layer  # noqa: E402
+from helper.graph.queries import _domain_layer  # noqa: E402
 from helper.runtime import Runtime  # noqa: E402
 
 
@@ -58,9 +59,9 @@ class UnitTests(unittest.TestCase):
 
     def test_is_test_covers_rust_modules_and_js_variants(self):
         for path in ("ui/src/app/tests.rs", "src/parse_test.rs", "web/a.test.tsx", "lib/b.spec.mjs"):
-            self.assertTrue(graph_build.is_test(path), path)
+            self.assertTrue(classify.is_test(path), path)
         for path in ("src/testing.rs", "src/contest.ts", "src/app.rs"):
-            self.assertFalse(graph_build.is_test(path), path)
+            self.assertFalse(classify.is_test(path), path)
 
     def test_domain_is_relative_to_target(self):
         target = "src/pkg/runner/preflight.py"

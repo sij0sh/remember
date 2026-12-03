@@ -1,19 +1,18 @@
 """Bounded source capture and one derived graph snapshot per repository. No project code is executed."""
 import fnmatch
 import hashlib
-import importlib.metadata
 import json
 import os
-import platform
 import re
 import stat
 import tempfile
 import time
 from pathlib import Path
-from .core.budget import check
-from .core.util import canonical, digest, git_exec
+from ..core.budget import check
+from ..core.util import canonical, digest, git_exec
+from .protocol import PRODUCED_KEYS, SNAPSHOT_SCHEMA, validate_snapshot_body
 
-SCHEMA = 1
+SCHEMA = SNAPSHOT_SCHEMA
 DEFAULT_EXCLUDES = (".git", ".hg", ".svn", "__pycache__", "node_modules", ".venv", "venv",
                     ".remember", ".pytest_cache", "target", "dist", "build")
 ID = re.compile(r"^snapshot:[0-9a-f]{64}$")
@@ -206,21 +205,6 @@ def live_text(root, limits):
     return read
 
 
-def producer_identity():
-    base = Path(__file__).parent
-    sources = {name: hashlib.sha256((base / name).read_bytes()).hexdigest() for name in
-               ("graph_build.py", "graph_store.py", "repo_files.py", "code_symbols.py", "import_targets.py",
-                "syntax_calls.py", "manifest_refs.py", "python_roots.py")}
-    packages = {}
-    for name in ("tree-sitter", "tree-sitter-bash", "tree-sitter-go", "tree-sitter-javascript",
-                 "tree-sitter-rust", "tree-sitter-typescript"):
-        try:
-            packages[name] = importlib.metadata.version(name)
-        except importlib.metadata.PackageNotFoundError:
-            packages[name] = None
-    return {"schema": SCHEMA, "python": platform.python_version(), "sources": sources, "packages": packages}
-
-
 def cache_home():
     """$XDG_CACHE_HOME, else %LOCALAPPDATA% on Windows, else ~/.cache."""
     base = os.environ.get("XDG_CACHE_HOME") or (os.environ.get("LOCALAPPDATA") if os.name == "nt" else None)
@@ -273,6 +257,16 @@ def touch(path):
 
 
 class Store:
+    """Snapshot cache for one repository root. Subclasses are GraphProviders: they name themselves
+    and supply `identity()` (cache key part; changes invalidate snapshots) and `build(source)`."""
+    name = None
+
+    def identity(self):
+        raise NotImplementedError
+
+    def build(self, source):
+        raise NotImplementedError
+
     def __init__(self, root, cache=None):
         self.root = str(Path(root).expanduser().resolve())
         base = Path(cache).expanduser() if cache else cache_home()/"remember"
@@ -325,9 +319,8 @@ class Store:
         return body
 
     def snapshot(self, **options):
-        from .graph_build import build
         source = capture(self.root, **options)
-        identity = producer_identity()
+        identity = self.identity()
         # A small source-key index avoids re-parsing an unchanged captured tree.
         stored = textless(source)
         lookup = self.path / ("source-" + digest({"source": stored, "producer": identity}) + ".json")
@@ -343,7 +336,8 @@ class Store:
                     return key, body
             except (ValueError, KeyError, OSError):
                 pass
-        graph = build(source)
+        graph = {k: v for k, v in self.build(source).items() if k in PRODUCED_KEYS}
+        validate_snapshot_body({"schema": SCHEMA, "source": stored, "producer": identity, **graph})
         key = self.save("snapshot", {"schema": SCHEMA, "source": stored, "producer": identity, **graph})
         body = {"schema": SCHEMA, "source": source, "producer": identity, **graph}
         fd, temp = tempfile.mkstemp(dir=self.path, prefix="lookup-")
@@ -379,5 +373,5 @@ class Store:
                        for s in (before, now))
         return {"state": "changed" if changed or before["exclusion_rules"] != now["exclusion_rules"]
                 else "unchanged_in_scope" if reliable else "unknown", "changed_paths": changed,
-                "producer_changed": body["producer"] != producer_identity(),
+                "producer_changed": body["producer"] != self.identity(),
                 "scope": "captured inventory and contents; excluded paths are outside scope"}

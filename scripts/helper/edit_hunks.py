@@ -16,7 +16,7 @@ import difflib
 import json
 import re
 
-from . import repo_files
+from .graph import symbols as file_symbols
 from .profiles import pointer
 
 HUNK_GRAIN = "one recorded diff hunk of one file edit operation"
@@ -394,8 +394,8 @@ def derive(recordings, cache, repository):
                 why = "outside_repo"
             else:
                 data = after.encode("utf-8", "replace")
-                language, ext = repo_files.language_of(path, data)
-                rows, state, _ = repo_files.parse_symbols(data, after, repository.repo_id, path, language, ext)
+                language, ext = file_symbols.language_of(path, data)
+                rows, state, _ = file_symbols.parse_symbols(data, after, repository.repo_id, path, language, ext)
                 at_edit = (rows, state)
                 if state not in ("parsed", "parsed_with_errors"):
                     why = state

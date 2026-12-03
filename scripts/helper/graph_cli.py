@@ -2,21 +2,10 @@
 """Graph commands: map, find and show over a captured source snapshot."""
 import collections
 
-from .graph_queries import Graph, evidence, warnings, path_matches
-from .graph_store import require_current
+from .graph import queries as graph_queries
+from .graph.queries import Graph, evidence, incomplete, warnings, path_matches
+from .graph.store import require_current
 from .whole_repo import MAX_BYTES, TEXT_BYTES, render, summary
-
-
-def get_graph(store, args, pin=None):
-    pin = pin or args.snapshot
-    if pin:
-        if not pin.startswith("snapshot:"):
-            raise ValueError("Expected a snapshot ID")
-        body = store.load(pin)
-        return Graph(pin, body)
-    pin, body = store.snapshot(max_files=args.max_files, max_file_bytes=args.max_file_bytes,
-                               max_total_bytes=args.max_total_bytes, exclude=args.exclude)
-    return Graph(pin, body)
 
 
 def show(store, args):
@@ -53,7 +42,7 @@ def show(store, args):
 
 def locate(args, store):
     """map and find over one captured snapshot."""
-    graph = get_graph(store, args)
+    graph = graph_queries.get_graph(store, args)
     if args.action == "map":
         if not args.path and not args.kind and not args.format and not args.fields:
             found = warnings(graph, store.root)
@@ -112,32 +101,3 @@ def locate(args, store):
     doc["scope"]["freshness"] = store.freshness(graph.body) if args.snapshot else {"state": "captured_now"}
     doc["incomplete"] = incomplete(doc, graph)
     return doc
-
-
-# Gaps that could change the answer make a result incomplete; paging and byte budgets only truncate it.
-# Import, call and target gaps describe relationships the graph lacks and never limit by themselves.
-WHOLE = {"inventory", "capture", "traversal", "mentions"}
-UNREAD = {"file_limit", "byte_limit", "unread", "changed_during_capture", "missing"}
-SCANNING = {"find", "query"}
-
-
-def incomplete(document, graph=None):
-    """Gaps that could change this answer, as opposed to gaps elsewhere in the snapshot."""
-    paths = {r.get("path") for r in document["results"]}
-    paths |= {p for r in document["results"] for p in r.get("files") or ()}
-    scope = document["scope"]
-    tests = scope.get("include_tests", True)
-    files = graph.files if graph else {}
-    found = []
-    for gap in document["gaps"]:
-        area, path = gap.get("area"), gap.get("path")
-        if area in WHOLE or (area == "query" and gap.get("reason") != "row_limit"):
-            found.append(gap)
-        elif area in ("source", "parser"):
-            # A file the scan could not read or parse may hold a match or rank; elsewhere only its own rows suffer.
-            node = files.get(path) or {}
-            skipped = node.get("is_test") and not tests
-            scanned = document["operation"] in SCANNING and (area == "parser" or gap.get("reason") in UNREAD)
-            if not path or path in paths or (scanned and not skipped):
-                found.append(gap)
-    return found

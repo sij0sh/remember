@@ -6,7 +6,7 @@ import os
 import re
 import time
 
-from .graph_build import DEPENDENCIES
+from .protocol import DEPENDENCIES
 
 
 def reference(snapshot, section, key):
@@ -469,16 +469,54 @@ TABLES = {
 }
 
 
-def inputs(graph):
-    """Canonical graph tables for the runtime catalog and SQL providers."""
-    from .engine import Input
-    sources = {
+def table_rows(graph):
+    """{table: rows} for the canonical graph tables; columns are TABLES[table]."""
+    return {
         "nodes": [graph.public(n) for n in graph.body["nodes"]],
         "edges": [{**e, "type_only": int(bool(e.get("type_only"))), "ref": reference(graph.snapshot, "edges", e["id"])}
                   for e in graph.body["edges"]],
         "gaps": [{**g, "calls": g.get("calls", 1)} if g["area"] == "calls" else g for g in graph.body["gaps"]],
         "files": [{**r, "ref": reference(graph.snapshot, "source", r["path"])} for r in graph.body["source"]["files"]],
     }
-    return [Input(name, rows, {}, list(TABLES[name]), TABLES[name], "one " + name.rstrip("s"))
-            for name, rows in sources.items()]
 
+
+def get_graph(store, args, pin=None):
+    """A Graph over `store` (any GraphProvider): the pinned snapshot, else a fresh capture."""
+    pin = pin or args.snapshot
+    if pin:
+        if not pin.startswith("snapshot:"):
+            raise ValueError("Expected a snapshot ID")
+        body = store.load(pin)
+        return Graph(pin, body)
+    pin, body = store.snapshot(max_files=args.max_files, max_file_bytes=args.max_file_bytes,
+                               max_total_bytes=args.max_total_bytes, exclude=args.exclude)
+    return Graph(pin, body)
+
+
+# Gaps that could change the answer make a result incomplete; paging and byte budgets only truncate it.
+# Import, call and target gaps describe relationships the graph lacks and never limit by themselves.
+WHOLE = {"inventory", "capture", "traversal", "mentions"}
+UNREAD = {"file_limit", "byte_limit", "unread", "changed_during_capture", "missing"}
+SCANNING = {"find", "query"}
+
+
+def incomplete(document, graph=None):
+    """Gaps that could change this answer, as opposed to gaps elsewhere in the snapshot."""
+    paths = {r.get("path") for r in document["results"]}
+    paths |= {p for r in document["results"] for p in r.get("files") or ()}
+    scope = document["scope"]
+    tests = scope.get("include_tests", True)
+    files = graph.files if graph else {}
+    found = []
+    for gap in document["gaps"]:
+        area, path = gap.get("area"), gap.get("path")
+        if area in WHOLE or (area == "query" and gap.get("reason") != "row_limit"):
+            found.append(gap)
+        elif area in ("source", "parser"):
+            # A file the scan could not read or parse may hold a match or rank; elsewhere only its own rows suffer.
+            node = files.get(path) or {}
+            skipped = node.get("is_test") and not tests
+            scanned = document["operation"] in SCANNING and (area == "parser" or gap.get("reason") in UNREAD)
+            if not path or path in paths or (scanned and not skipped):
+                found.append(gap)
+    return found

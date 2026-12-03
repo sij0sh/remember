@@ -6,8 +6,8 @@ import json
 import re
 from pathlib import Path
 
-from . import graph_cli
-from .graph_queries import impact
+from .graph import queries as graph_queries
+from .graph.queries import impact
 
 SCHEMA_VERSION = 2
 HEX_SHA = re.compile(r"^[0-9a-f]{7,40}$")
@@ -144,7 +144,7 @@ def build(args, store, resolver, history):
         except ValueError:  # generic goal words or no recordings: graph and targets still apply
             rows = []
     try:
-        graph = graph_cli.get_graph(store, args)
+        graph = graph_queries.get_graph(store, args)
     except (ValueError, OSError):
         graph = None
     repo = repo_info(resolver, root)

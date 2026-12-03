@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from . import (commit_links, edit_hunks, episode_links, file_observations, git_file_history,
                message_segments, operation_facts, repo_files, session_digests, summaries)
-from .graph_queries import TABLES
+from .graph.queries import TABLES
 from .projection import FIELDS
 
 

@@ -13,7 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import (audit_presets, catalog, checkpoint, commit_rank, episode_links, file_observations, graph_cli,
-               investigate, manifest_refs, repo_files, session_show, signals, target_history, trace)
+               investigate, repo_files, session_show, signals, target_history, trace)
+from .graph import queries as graph_queries, manifest_refs
 from .core import continuations, delivery
 from .bindings import parse_params, parse_types, types_for
 from .core.budget import Deadline, POLICIES
@@ -21,8 +22,10 @@ from .engine import Input, SQLiteQuery, IDENTIFIER, infer_type
 from .core.envelope import SCHEMA_VERSION, load_rows
 from .git_resolve import GitResolver
 from .core.graph_output import compact_row
-from .graph_queries import DEPENDENCIES, reference, impact
-from .graph_store import Store, require_current
+from .graph.protocol import DEPENDENCIES
+from .graph.queries import reference, impact
+from .graph.resolve import resolve_provider
+from .graph.store import require_current
 from .core.util import digest
 from .message_segments import prose
 from .operations import COMMON, OPERATIONS, derive, graph_parser
@@ -141,7 +144,7 @@ class Runtime:
     def __init__(self, request):
         self.request = request
         self.args = request.args
-        self.store = Store(self.args.repo, self.args.cache)
+        self.store = resolve_provider(self.args.repo, self.args.cache)
 
     def base_argv(self):
         argv = list(self.request.argv)
@@ -376,7 +379,7 @@ class Runtime:
                                "coverage": {"target": {"complete": True, "reason": "no_changed_paths", "candidates": 0}},
                                "next": []})
             raise ValueError("inspect requires TARGET, --path, or --changed")
-        graph = graph_cli.get_graph(self.store, args)
+        graph = graph_queries.get_graph(self.store, args)
         primary_target = args.target
         if primary_target is None:
             # The first path the graph or worktree knows leads; a deleted path has no source to show.
@@ -478,7 +481,7 @@ class Runtime:
             if args.intent == 'change':
                 rel = impact(graph, target_refs, depth=args.depth, max_nodes=args.max_nodes, seconds=deadline.remaining())
                 rows += [{"section": "relationships", **r} for r in rel['results']]
-                rel_incomplete = graph_cli.incomplete(rel, graph)
+                rel_incomplete = graph_queries.incomplete(rel, graph)
             else:
                 grain = 'symbol' if node['kind'] == 'symbol' else 'file'
                 found, limits = graph.walk(graph.seeds(node['ref'], grain), 'both', DEPENDENCIES, grain,
@@ -487,7 +490,7 @@ class Runtime:
                 rel = graph.document('relationships', found, traversal=limits)
                 if limits['bounds']:
                     rel['gaps'] = [*rel['gaps'], {"area": "traversal", "reason": "bounded"}]
-                rel_incomplete = graph_cli.incomplete(rel, graph)
+                rel_incomplete = graph_queries.incomplete(rel, graph)
             coverage['relationships'] = {"complete": not rel_incomplete, "gaps": rel_incomplete,
                                          "meaning": "static potential relationships; absence is not proof of safety"}
             steps.append({"stage": "relationships", "state": "bounded" if rel_incomplete else "completed"})
@@ -581,7 +584,7 @@ class Runtime:
         candidates = []
         if "::" in target or target.startswith(("snapshot:", "node:")):
             resolved, graph = target_history.resolve(
-                args, self.store, lambda store, options, pin=None: graph_cli.get_graph(store, options, pin))
+                args, self.store, lambda store, options, pin=None: graph_queries.get_graph(store, options, pin))
             if resolved.get("resolution") in ("ambiguous", "unresolved"):
                 candidates = resolved.get("candidates") or []
                 reason = resolved.get("resolution")
@@ -845,7 +848,7 @@ def run_runtime(args, argv, expected):
 
 
 def run_graph(args, argv, expected):
-    store = Store(args.repo, args.cache)
+    store = resolve_provider(args.repo, args.cache)
     doc = graph_cli.show(store, args) if args.action == "show" else graph_cli.locate(args, store)
     if 'text' in doc:
         sys.stdout.write(doc['text'])

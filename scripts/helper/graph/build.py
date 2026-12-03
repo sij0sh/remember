@@ -1,62 +1,17 @@
 """Evidence graph producers: syntax, import resolution and conservative Python calls."""
-from .core.budget import check
+from ..core.budget import check
 import ast
 import collections
 import gc
 import re
 from pathlib import PurePosixPath
 
-from . import import_targets, manifest_refs, repo_files, syntax_calls
-from .core.util import digest
+from . import import_targets, manifest_refs, syntax_calls
+from .classify import generated, is_test
+from . import symbols as file_symbols
+from ..core.util import digest
 
-PREDICATES = {
-    "CONTAINS": "Directory/file containment; never an impact propagation edge.",
-    "DECLARES": "Source file declares a symbol.",
-    "IMPORTS": "Literal import mapped by the documented resolver rule; not a call.",
-    "CALLS_STATIC": "Python, TS/JS or Rust call (or construction) with one supported binding; not observed execution.",
-    "TESTS": "Test file imports an implementation file; association, not assertion coverage.",
-    "REFERENCES": "Manifest or CI file names this path (package.json, tsconfig, Cargo.toml, workflow); not an import.",
-}
-DEPENDENCIES = ("IMPORTS", "CALLS_STATIC")
-
-
-def is_test(path):
-    p = PurePosixPath(path)
-    return bool(set(p.parts) & {"test", "tests", "__tests__"} or p.name.startswith("test_")
-                or p.name == "tests.rs"  # Rust `mod tests;` split into its own file
-                or p.name.endswith(("_test.py", "_test.go", "_test.rs"))
-                or TEST_SUFFIX.search(p.name))
-
-
-TEST_SUFFIX = re.compile(r"\.(?:test|spec)\.[cm]?[jt]sx?$")
-
-
-# Folders and names that hold built, bundled or third-party code, not project source.
-GENERATED_DIRS = {"dist", "vendor", "vendored", "third_party", "third-party", "node_modules", "generated",
-                  "__generated__", ".next", ".nuxt", "bower_components"}
-GENERATED_NAMES = re.compile(r"(?:\.min\.[cm]?js|\.min\.css|\.bundle\.[cm]?js|_pb2(?:_grpc)?\.pyi?|\.pb\.go"
-                             r"|\.generated\.\w+|\.g\.dart)$")
-GENERATED_HEADER = re.compile(r"@generated|do not edit|code generated|auto-?generated|regenerate (?:it )?(?:with|by|using)",
-                              re.I)
-# Declaration files this long are host or library typings, not hand-written project types.
-LARGE_DECLARATION = 1000
 RUST_TEST_ATTR = re.compile(r"^\s*#\[(?:cfg\(test\)|(?:[\w:]+::)?test)\]")
-
-
-def generated(path, text):
-    """Why a file is generated or vendored, or None; such files are left out of rankings."""
-    p = PurePosixPath(path)
-    folder = next((part for part in p.parts[:-1] if part in GENERATED_DIRS), None)
-    if folder:
-        return f"folder:{folder}"
-    if GENERATED_NAMES.search(p.name):
-        return "name"
-    head = "\n".join((text or "").splitlines()[:10])
-    if GENERATED_HEADER.search(head):
-        return "header"
-    if p.name.endswith((".d.ts", ".d.mts", ".d.cts")) and (text or "").count("\n") >= LARGE_DECLARATION:
-        return "large_declaration_file"
-    return None
 
 
 def rust_test_ranges(text, rows):
@@ -129,9 +84,9 @@ class Builder:
                 self.gap("source", row["state"], path)
                 continue
             data = row["text"].encode()
-            language, ext = repo_files.language_of(path, data)
+            language, ext = file_symbols.language_of(path, data)
             self.nodes[node]["language"] = language
-            rows, state, error = repo_files.parse_symbols(data, row["text"], self.source["root"], path, language, ext,
+            rows, state, error = file_symbols.parse_symbols(data, row["text"], self.source["root"], path, language, ext,
                                                           keep=lambda tree, path=path: self.trees.__setitem__(path, tree))
             self.nodes[node]["parse_state"] = state
             if state == "unsupported":

@@ -11,7 +11,8 @@ import hashlib
 import json
 import re
 
-from . import error_signatures, graph_build, reconciliation, trace
+from . import error_signatures, reconciliation, trace
+from .graph.classify import is_test
 from .episode_links import episode_for, path_tokens
 from .file_observations import read_pairs
 from .investigate import _key, locator, noise
@@ -382,7 +383,7 @@ def _is_production(path, is_test_map, code_map):
 def _path_is_test(path, is_test_map):
     if not path:
         return False
-    return is_test_map[path] if path in is_test_map else graph_build.is_test(path)
+    return is_test_map[path] if path in is_test_map else is_test(path)
 
 
 def _op_path(op):

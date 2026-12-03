@@ -94,7 +94,7 @@ class ActivityTests(unittest.TestCase):
 
     def test_path_activity_does_not_build_the_source_graph(self):
         args = self.args("activity", "src/app.py")
-        with patch("helper.graph_cli.get_graph", side_effect=AssertionError("source graph")):
+        with patch("helper.graph.queries.get_graph", side_effect=AssertionError("source graph")):
             document = runtime.Runtime(runtime.Request(args, tuple(["activity", "src/app.py"]), None)).execute().document
         self.assertEqual(document["operation"], "activity")
         self.assertTrue(document["results"])

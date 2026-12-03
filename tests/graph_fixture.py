@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 
 from support import invoke
-from helper.graph_queries import Graph
-from helper.graph_store import Store
+from helper.graph.queries import Graph
+from helper.graph.builtin import BuiltinGraphProvider
 
 
 class GraphCase(unittest.TestCase):
@@ -16,7 +16,7 @@ class GraphCase(unittest.TestCase):
         self.repo = self.home / "repo"
         self.repo.mkdir()
         self.cache = self.home / "cache"
-        self.store = Store(self.repo, self.cache)
+        self.store = BuiltinGraphProvider(self.repo, self.cache)
 
     def write(self, path, text):
         dest = self.repo / path

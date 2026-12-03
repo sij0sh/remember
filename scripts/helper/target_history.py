@@ -14,7 +14,7 @@ from . import cite, commit_links, edit_hunks, git_file_history
 from .discovery import normalized_root
 from .root_map import parse_root_map, remap
 from .git_resolve import GitResolver
-from .graph_store import require_current
+from .graph.store import require_current
 from .core.options import command_line
 from .projection import clean, human, next_for
 from .records import RecordCache
@@ -130,9 +130,9 @@ def resolve(args, store, get_graph):
     path, sep, _ = target.partition("::")
     if not pin and sep and Path(store.root, path).is_file():
         # Reuse graph identity/resolution, but extract only the explicitly named file.
-        from .graph_build import Builder
-        from .graph_queries import Graph
-        from .graph_store import read_file
+        from .graph.build import Builder
+        from .graph.queries import Graph
+        from .graph.store import read_file
         path = relative(path)
         row, _ = read_file(Path(store.root), path, args.max_file_bytes, args.max_file_bytes)
         source = {"root": store.root, "files": [row]}

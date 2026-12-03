@@ -25,6 +25,8 @@ import posixpath
 import re
 import sys
 
+from .classify import is_test
+
 PY_STDLIB = frozenset(getattr(sys, "stdlib_module_names", ())) | frozenset(sys.builtin_module_names)
 RUST_STD = frozenset(("std", "core", "alloc", "proc_macro", "test"))
 # TypeScript's extension order for relative specifiers; the first existing file wins.
@@ -101,7 +103,6 @@ class Resolver:
     def _declared_roots(self, path):
         """Roots the project declares (pytest/setuptools config, literal sys.path edits) that cover ``path``."""
         if self._declared is None:
-            from .graph_build import is_test  # graph_build imports this module
             from .python_roots import declared
             self._declared = declared(self.paths, self.read, is_test)
         return list(dict.fromkeys(root for scope, root, _ in self._declared
