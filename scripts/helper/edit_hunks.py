@@ -88,10 +88,6 @@ def parse_unified_checked(diff):
     return hunks, truncated
 
 
-def parse_unified(diff):
-    return parse_unified_checked(diff)[0]
-
-
 def counts_valid(hunks):
     """True when every hunk body consumes exactly its declared old/new line counts."""
     for _, old_lines, _, new_lines, lines in hunks:

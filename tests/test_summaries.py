@@ -12,10 +12,7 @@ from helper.options import ScanOptions
 from helper.reader import scan_file
 from helper.records import RecordCache, new_scope
 
-try:  # The retrieval tests need the shared runtime and its sibling _engine.
-    from support import invoke
-except ModuleNotFoundError:
-    invoke = None
+from support import invoke
 
 
 def write(path, rows):
@@ -424,7 +421,6 @@ class ClaimTests(unittest.TestCase):
         self.assertEqual(verified["claimed_status"], "verified")
 
 
-@unittest.skipIf(invoke is None, "runtime/_engine unavailable in this checkout")
 class RetrievalTests(unittest.TestCase):
     def repository(self):
         import subprocess

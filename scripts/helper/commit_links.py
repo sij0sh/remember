@@ -9,7 +9,6 @@ cannot be recovered stay as ``unresolved`` witnesses with a null SHA.
 """
 import datetime as dt
 import json
-import re
 
 from .git_commands import (assign_shas, command_cwd, commit_contexts, extract_message,
                            normalize_subject, output_shas)
@@ -45,28 +44,6 @@ def _subject_match(resolver, repo, subject, when):
     if len(rows) == 1:
         return rows[0][0], rows[0][1], "repo_subject"
     return None, None, "ambiguous_subject" if rows else None
-
-def _shas(value):
-    """Every full SHA named by a structured commit result, in payload order."""
-    found = []
-    def walk(item):
-        if isinstance(item, dict):
-            for key, value in item.items():
-                if isinstance(value, str) and re.fullmatch(r"[0-9a-fA-F]{40}", value):
-                    found.append(value.lower())
-                else:
-                    walk(value)
-        elif isinstance(item, list):
-            for child in item:
-                walk(child)
-        elif isinstance(item, str):
-            found.extend(match.lower() for match in re.findall(r"\b[0-9a-fA-F]{40}\b", item))
-    try:
-        walk(json.loads(value) if isinstance(value, str) and value.lstrip().startswith(("{", "[")) else value)
-    except ValueError:
-        walk(value)
-    return list(dict.fromkeys(found))
-
 
 def _result_details(result_event, cache):
     """The recorded tool-result details object, if the harness kept one."""

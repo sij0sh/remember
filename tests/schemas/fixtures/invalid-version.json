@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "task": { "goal": "x" },
+  "recommended_thinking": "low",
+  "files": [],
+  "closing_anchor": { "say": "ok" }
+}

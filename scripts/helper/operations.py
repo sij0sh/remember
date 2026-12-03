@@ -50,6 +50,8 @@ OPERATIONS = {op.name: op for op in (
               "runtime", "Before building or resuming: pitfalls, invariants, task state, decisions."),
     Operation("inspect", "Collect source, consumers, dependencies and relevant history.",
               "runtime", "Collect source, consumers, dependencies and relevant history."),
+    Operation("checkpoint", "Emit a retcon CuratedCheckpoint v2 JSON document to stdout (unpaged).",
+              "checkpoint", "Emit a retcon CuratedCheckpoint v2 for a goal: files, invariants, baseline."),
 )}
 
 # Operations whose subcommand help shows the short common-interface summary.
@@ -97,6 +99,8 @@ ACTIVITY = ("activity", "signals")
 SIGNALS = ("signals",)
 TRACE = ("trace",)
 INVESTIGATE = ("investigate",)
+CHECKPOINT = ("checkpoint",)
+RETRIEVE = INVESTIGATE + CHECKPOINT  # checkpoint runs investigate for its history rows
 GRAPH_ARGS = (
     arg("--kind", ops=("map", "find"), action="append", choices=("file", "directory", "symbol", "external", "occurrence")),
     arg("path", ops="map", nargs="?", help="Limit rows to this file, directory or symbol's file"),
@@ -160,23 +164,31 @@ GRAPH_ARGS = (
     arg("--plan", ops="inspect", action="store_true", help="Describe retrieval stages without reading source/history"),
     arg("--depth", ops="inspect", type=positive, default=2),
     arg("--max-nodes", ops="inspect", type=positive, default=1000),
-    arg("goal", ops=INVESTIGATE, nargs="*", help="Goal words; omit for repository orientation"),
-    arg("--path", ops=INVESTIGATE, action="append", default=[], help="Exact repository-relative path (may be historical); repeatable"),
-    arg("--error", ops=INVESTIGATE, action="append", default=[], help="Literal error text; repeatable"),
-    arg("--layer", ops=INVESTIGATE, action="append", default=[],
-        help="Memory layers to read: raw, notes, assets (comma-separated or repeatable; default all three)"),
+    arg("goal", ops=RETRIEVE, nargs="*", help="Goal words; omit for repository orientation"),
+    arg("--path", ops=RETRIEVE, action="append", default=[], help="Exact repository-relative path (may be historical); repeatable"),
+    arg("--error", ops=RETRIEVE, action="append", default=[], help="Literal error text; repeatable"),
     arg("--session", ops=INVESTIGATE, help="Active task anchor: returned event JSON ref or cite token"),
     arg("--frontier", ops=INVESTIGATE + TARGET_HISTORY, help=argparse.SUPPRESS),
     arg("--plan", ops=INVESTIGATE, action="store_true", help="Describe retrieval steps without loading providers"),
-    arg("--no-sessions", ops=INVESTIGATE, action="store_true", help="Git only; views report not_searched"),
-    *(arg("--" + name, ops=INVESTIGATE, action="append", default=[])
+    arg("--no-sessions", ops=RETRIEVE, action="store_true", help="Git only; views report not_searched"),
+    *(arg("--" + name, ops=RETRIEVE, action="append", default=[])
       for name in ("recordings", "project-root", "root-map", "exclude-session")),
-    arg("--include-current", ops=INVESTIGATE, action="store_true", default=False, help="Include the currently active Pi session recording"),
-    *(arg("--" + name, ops=INVESTIGATE, type=positive)
+    arg("--include-current", ops=RETRIEVE, action="store_true", default=False, help="Include the currently active Pi session recording"),
+    *(arg("--" + name, ops=RETRIEVE, type=positive)
       for name in ("max-recordings", "max-candidates", "max-scan-bytes", "max-events", "max-commits")),
     arg("--plan", ops=SIGNALS, action="store_true", help="Describe signal steps without loading providers"),
     arg("--no-sessions", ops=SIGNALS, action="store_true", help="Views report not_searched"),
-    arg("--budget", ops=("query", "inspect", "show", "activity", "signals", "trace", "investigate"), choices="POLICIES", default="standard"),
+    arg("--write-path", ops=CHECKPOINT, action="append", default=[], help="Path the worker may edit (task.write_paths)"),
+    arg("--thinking", ops=CHECKPOINT, choices=("off", "low", "high", "max"), default="low",
+        help="Recommended worker thinking effort (low)"),
+    arg("--prompt-style", ops=CHECKPOINT, choices=("plain", "contract", "prose"), help="retcon Turn-1 prompt style"),
+    arg("--baseline", ops=CHECKPOINT, help="Baseline test command; default auto-detected"),
+    arg("--no-baseline", ops=CHECKPOINT, action="store_true", help="Omit baseline_cmd"),
+    arg("--max-read-bytes", ops=CHECKPOINT, type=positive, help="retcon pre-read byte budget (options.maxReadBytes)"),
+    arg("--include-pitfalls", ops=CHECKPOINT, action="store_true",
+        help="Add up to 2 assistant findings whose paths have no commits since"),
+    arg("--budget", ops=("query", "inspect", "show", "activity", "signals", "trace", "investigate", "checkpoint"),
+        choices="POLICIES", default="standard"),
 )
 
 

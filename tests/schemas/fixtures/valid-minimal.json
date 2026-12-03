@@ -1,0 +1,7 @@
+{
+  "schema_version": 2,
+  "task": { "goal": "Fix rounding in money.js" },
+  "recommended_thinking": "low",
+  "files": ["src/money.js"],
+  "closing_anchor": { "say": "Context loaded. Next: implement." }
+}

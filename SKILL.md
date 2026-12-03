@@ -27,7 +27,7 @@ Skip `remember` for straightforward, self-contained edits where reading the curr
 
 ## Workflow
 
-1. Run `python3 "$S/remember.py" investigate GOAL WORDS --format table`. Add `--path PATH` for the files you will touch. Add `--error TEXT` for an error message. Add `--layer raw|notes|assets` to read one layer (see Curated layers).
+1. Run `python3 "$S/remember.py" investigate GOAL WORDS --format table`. Add `--path PATH` for the files you will touch. Add `--error TEXT` for an error message.
 The active session is excluded automatically (pass `--include-current` only if you need it). Output shows leads in four groups: `pitfall` (corrections, discovered quirks/root causes, real tool failures), `invariant` (human "must/never" limits), `task` (open requests, checkpoint and summary claims) and `decision` (choices; proposed answers keep the author's name). Old commits (`prior_work`) show between the groups. The `views:` line gives the state of each group: `leads_found`, `none_found_in_scanned_scope`, `not_searched` or `unavailable`.
 2. Only follow up with `trace REF --format table` or `show REF --format table` when a lead's excerpt is genuinely relevant to your task. A lead is evidence only—not an accepted rule. Compare relevant leads against the current source code.
 3. Stop as soon as you can name the pitfalls, limits, and earlier work (full SHA and paths) that affect your change, or note that the scanned area has none.
@@ -43,13 +43,8 @@ The active session is excluded automatically (pass `--include-current` only if y
 | `signals TARGET --format table` | Show failed exchanges, possible corrections, missing checkpoints, repeated reads, failures after a fix, verification gaps, test edits after failure, and bugfixes without tests for one file or name. |
 | `trace REF --format table` | Show the sequence of events around a request, failure, checkpoint or commit, including assistant findings/conclusions, commands, and failure reasons. |
 | `show REF --format table` | Show full source, session message, or commit evidence. Run a returned `next[].ref` continuation if needed. |
-| `query 'SELECT ...' --format table` | Run SQLite on the built-in tables (`--preset` for `untested_hotspots`, `orphan_tests`, `vision_drift_tests`, `test_weakening_sessions`). `describe TABLE` shows the columns. |
-
-## Curated layers (`notes`, `assets`)
-
-Curated memory is projected, never stored: `notes` (scar, invariant, decision, quirk) and `assets` (guide, runbook, micro_skill) are rebuilt each call from Pi sessions a curator already accepted under `_journal/`, so nothing is kept and nothing is written into the repository. `--layer raw|notes|assets` (comma-separated or repeatable, default all three) chooses what `investigate` reads; without `raw` it skips Git commits and the recording scan, so `--layer notes,assets` is the fast curated read.
-
-The curator is off by default (`settings.json` `"journal": {"enabled": false}`); enable it with `"enabled": true` or `REMEMBER_CURATE=1`. `REMEMBER_CURATOR_CMD` replaces the runner, `REMEMBER_CURATOR_MODEL` / `REMEMBER_CURATOR_THINKING` replace the model (default `meta/muse-spark-1.3-contributor` at `high`), and `REMEMBER_NO_CURATE=1` blocks every spawn. A curated note is a lead, not a rule: check `freshness` and read it with `show <cite>`.
+| `checkpoint GOAL [--path P] [--write-path P] [--thinking low]` | Emit retcon `CuratedCheckpoint` v2 JSON to stdout: `remember.py checkpoint ... \| retcon compile --cwd . --stdout`. |
+| `query 'SELECT ...' --format table` | Run SQLite on the built-in tables (`--preset` for `untested_hotspots`, `orphan_tests`, `vision_drift_tests`, `test_weakening_sessions`). `describe TABLE` shows the columns. `session_digests`: one row per session (prompts, commit messages, files modified) to pick a session before `trace`. |
 
 ## Rules
 

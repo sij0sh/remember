@@ -1,9 +1,8 @@
 """Invocation-local provider registry; shared source, Git and recording datasets."""
-from pathlib import Path
 import os
 from types import SimpleNamespace
-from . import (catalog, cite, commit_links, edit_hunks, episode_links, file_observations, journal, message_segments,
-                git_file_history, graph_cli, graph_queries, operation_facts, repo_files, summaries)
+from . import (catalog, cite, commit_links, edit_hunks, episode_links, file_observations, message_segments,
+                git_file_history, graph_cli, graph_queries, operation_facts, repo_files, session_digests, summaries)
 from .engine import Input
 from .root_map import parse_root_map, remap
 from .git_resolve import GitResolver
@@ -66,64 +65,6 @@ class Providers:
         definition = catalog.CATALOG[name]
         return Input(name, self.tables[name], self.coverage[definition.provider],
                      list(definition.columns), definition.columns, definition.grain)
-
-    def load_workflow(self):
-        import json
-        try:
-            from _engine import storage
-            from _engine.events import Journal, replay
-            from _engine.recon import query as recon_query, reduce as recon_reduce
-        except ImportError:  # Standalone installs ship without the deprecated handtools engine.
-            self.tables.update({'workflow_decisions': [], 'workflow_authorizations': [],
-                                'workflow_events': [], 'workflow_runs': []})
-            self.coverage['workflow'] = {'complete': False, 'state': 'unavailable',
-                                         'reason': 'the shared _engine package is not installed'}
-            return
-        key = storage.project_key(Path(self.store.root))
-        events, runs, decisions, authorizations = [], [], [], []
-        recon = {name: [] for name in recon_query.PROJECTIONS}
-        for path in sorted(storage.state_root().glob('*/' + key + '/events.sqlite3')):
-            store = Journal(path, recon_reduce.REDUCERS)
-            with store.connect() as db:
-                names = [x[0] for x in db.execute('SELECT DISTINCT run FROM events')]
-            for name in names:
-                state, chain = replay(store.history(name), recon_reduce.REDUCERS)
-                ref = str(path) + '#' + name
-                if path.parent.parent.name == 'recon' and state and 'snapshot' in state:
-                    closed = chain[-1]['kind'] == 'run.closed'
-                    for table, rows in recon_query.projection(state, len(chain), closed).items():
-                        recon[table] += [dict(row, source_ref=ref + ':' + str(len(chain))) for row in rows]
-                for item in chain:
-                    events.append({'run_id': name, 'revision': item['revision'], 'event_id': item['event_id'],
-                                   'kind': item['kind'], 'payload': json.dumps(item['payload']),
-                                   'source_ref': ref + ':' + str(item['revision'])})
-                runs.append({'run_id': name, 'revision': len(chain), 'state': json.dumps(state), 'source_ref': ref})
-                for session in (state or {}).get('sessions', []):
-                    sid = session['id']
-                    for decision in session.get('plan', {}).get('decisions', []):
-                        decisions.append({'run_id':name, 'session_id':sid, 'decision_id':decision['id'],
-                                          'question':decision['question'], 'answer':decision.get('answer'),
-                                          'status':'answered' if decision.get('answer') else 'open',
-                                          'source_ref':ref + ':' + str(len(chain))})
-                    if session.get('authorization'):
-                        auth = session['authorization']
-                        authorizations.append({'run_id':name, 'session_id':sid, 'plan_revision':auth['plan_revision'],
-                            'draft_hash':auth['draft_hash'], 'user_ref':auth.get('user_ref'), 'source':auth['source'],
-                            'source_ref':ref + ':' + str(len(chain))})
-        adr = Path(self.store.root) / '.agents' / 'design' / 'decisions.json'
-        if adr.is_file():
-            for goal in json.loads(adr.read_text()).get('goals', []):
-                for decision in goal.get('decisions', []):
-                    decisions.append({'run_id':'project-adr', 'session_id':goal['id'], 'decision_id':decision['id'],
-                        'question':decision['question'], 'answer':decision.get('answer'),
-                        'status': 'superseded' if decision.get('status') == 'superseded' else
-                                  'answered' if decision.get('answer') else 'open', 'source_ref':str(adr)})
-        self.tables['workflow_decisions'], self.tables['workflow_authorizations'] = decisions, authorizations
-
-        self.tables['workflow_events'], self.tables['workflow_runs'] = events, runs
-        self.tables.update(recon)
-        self.coverage['workflow'] = {'complete': True, 'scope': 'exact local project journals',
-                                     'transcript_capture': 'not_searched'}
 
     def load_graph(self):
         self.graph = graph_cli.get_graph(self.store, self.args)
@@ -188,12 +129,12 @@ class Providers:
         self.recording_files = list(files)
         self.recordings = []
         keep = {"recordings", "operations", "checkpoints", "links", "episodes", "segments",
-                "observations"}
+                "observations", "digests"}
         self.loaded = [name for name in self.loaded if name not in keep]
         self.episodes = None
         for key in ("events", "rows", "sessions", "operations", "checkpoints", "summaries", "summary_items",
                     "summary_refs", "commit_links", "episodes", "episode_links", "message_segments",
-                    "file_observations", "change_observations", "notes", "assets"):
+                    "file_observations", "change_observations", "session_digests"):
             self.tables.pop(key, None)
         self.load({"recordings", "operations", "checkpoints", "commit_links"})
 
@@ -337,11 +278,15 @@ class Providers:
         coverage["complete"] = coverage["complete"] and self.coverage["operations"]["complete"]
         self.coverage["observations"] = coverage
 
-    def load_journal(self):
-        notes, assets, coverage = journal.build(self.args, self.recordings, self.store.root, self.resolver,
-                                                self.graph)
-        self.tables["notes"], self.tables["assets"] = notes, assets
-        self.coverage["journal"] = coverage
+    def load_digests(self):
+        self.tables["session_digests"] = session_digests.build(
+            self.tables["sessions"], self.tables["events"], self.tables.get("operations", []),
+            self.tables.get("commit_links", []), self.repo_path, self.resolver, self.resolver.repo(self.store.root))
+        self.coverage["digests"] = {"complete": self.coverage["recordings"].get("complete", False),
+                                    "limits": {"prompt_chars": session_digests.PROMPT_CHARS,
+                                               "prompts_chars": session_digests.PROMPTS_CHARS,
+                                               "commit_chars": session_digests.COMMIT_CHARS,
+                                               "commits_chars": session_digests.COMMITS_CHARS}}
 
     def load_checkpoints(self):
         rows, coverage = operation_facts.checkpoints(self.recordings, self.cache)

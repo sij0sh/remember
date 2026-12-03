@@ -45,16 +45,6 @@ def project_rows(rows, fields):
     return [{k: row[k] for k in fields if k in row} for row in rows] if fields else list(rows)
 
 
-def _investigate_display(row):
-    """One table view of an investigate row: an asset shows its trigger, a stale note is marked."""
-    row = dict(row)
-    if row.get('section') == 'asset':
-        row['excerpt'] = f"{row.get('trigger_when') or ''}: {row.get('summary') or ''}".strip(': ')
-    elif row.get('evidence') == 'curated_note' and row.get('freshness') in ('drifted', 'stale', 'unverified'):
-        row['excerpt'] = f"[{row['freshness']}] {row.get('excerpt') or ''}"
-    return row
-
-
 def _inspect_display(row):
     """One table view of an inspect row: excerpt/summary in `text`, a test's path in `path`, no lead ids."""
     row = dict(row)
@@ -82,10 +72,8 @@ def render_table(output, fields=None):
         wanted = ('section', 'categories', 'excerpt', 'count', 'tools', 'ref')
         columns = fields or [k for k in wanted if k in present] or present
     elif op == 'investigate':
-        # Curated assets carry name/trigger; a stale note says so before its excerpt (D164).
-        rows = [_investigate_display(row) for row in rows]
         present = list(dict.fromkeys(k for row in rows for k, v in row.items() if v not in (None, '', [], {})))
-        wanted = ('section', 'categories', 'excerpt', 'name', 'freshness', 'subject', 'paths', 'match_bases', 'ref')
+        wanted = ('section', 'categories', 'excerpt', 'subject', 'paths', 'match_bases', 'ref')
         columns = fields or [k for k in wanted if k in present]
     elif op == 'inspect':
         # Pre-flight and lead rows carry their meaning in excerpt/categories; source/graph rows in path/text.
