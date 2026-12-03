@@ -207,7 +207,7 @@ dsh `.jsonl.zstd` recordings need a zstd decoder: Python 3.14+ includes one; on 
 | Exclusions | Built-in defaults plus `.rememberignore` | Globs excluded from capture |
 | Capture limits | 20,000 files, 1 MiB per file, 32 MiB total | Bounds for one capture |
 
-Use `--repo DIR` for another repository, `--cache DIR` to relocate the cache, `--snapshot ID` to reuse the current capture. `remember.py describe` lists commands and schemas.
+Use `--repo DIR` for another repository, `--cache DIR` to relocate the cache, `--snapshot ID` to reuse the current capture. `--graph-cmd CMD` (or `$REMEMBER_GRAPH_CMD`) swaps in an external source-graph indexer; see `references/architecture.md`. `remember.py describe` lists commands and schemas.
 
 ## Tests
 

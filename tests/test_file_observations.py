@@ -7,8 +7,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from helper.file_observations import read_pairs, sha
-from helper.profiles import read_view
+from helper.facts.file_observations import read_pairs, sha
+from helper.ingest.profiles import read_view
 from support import invoke
 ENV_DROP = ("PI_SESSION_FILE", "PI_SESSION_ID", "CODEX_THREAD_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID",
             "DSH_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID")

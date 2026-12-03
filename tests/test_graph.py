@@ -13,7 +13,7 @@ from graph_fixture import GraphCase
 from support import RUST_PARSER, TS_PARSER
 from helper.graph.builtin import BuiltinGraphProvider
 from helper.graph.store import capture, read_file
-from helper.engine import SQLiteQuery
+from helper.query.engine import SQLiteQuery
 from helper.graph.queries import TABLES, impact, reference
 
 
@@ -48,7 +48,7 @@ class GraphTests(GraphCase):
     def test_history_never_scanned_by_graph(self):
         self.fixture()
         self.write("sessions/session.jsonl", '{"message":"do not trust this"}')
-        with patch("helper.discovery.candidate_files", side_effect=AssertionError("history scan")):
+        with patch("helper.ingest.discovery.candidate_files", side_effect=AssertionError("history scan")):
             graph = self.graph()
             self.assertTrue(graph.nodes)
 

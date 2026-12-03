@@ -12,10 +12,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 from helper.core import continuations
-from helper import operations, reconciliation
+from helper.ops import operations
+from helper.facts import reconciliation
 from helper.core.options import ScanOptions
-from helper.reader import scan_file
-from helper.records import new_scope
+from helper.ingest.reader import scan_file
+from helper.ingest.records import new_scope
 from support import invoke
 
 FIXTURE = ROOT / "tests/fixtures/recordings/pi-trace.jsonl"
@@ -110,7 +111,7 @@ class TraceFixtureTests(unittest.TestCase):
         self.assertTrue(any(row.get("kind") == "user_message" for row in shown["results"]))
 
     def verified(self):
-        return mock.patch("helper.git_resolve.GitResolver.verify", return_value=("true", "true"))
+        return mock.patch("helper.git.resolve.GitResolver.verify", return_value=("true", "true"))
 
     def test_stale_checkpoint_is_a_later_observation_not_current_state(self):
         with self.verified():

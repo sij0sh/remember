@@ -12,13 +12,13 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
-from helper import runtime, target_history
+from helper.ops import runtime, target_history
 from helper.graph import queries as graph_queries
-from helper.operations import derive
-from helper.edit_hunks import anchor
+from helper.ops.operations import derive
+from helper.facts.edit_hunks import anchor
 from helper.graph.builtin import BuiltinGraphProvider
 from helper.core.budget import Deadline
-from helper.providers import Providers
+from helper.query.providers import Providers
 from support import invoke
 
 
@@ -146,7 +146,7 @@ class TargetHistoryTests(unittest.TestCase):
 
     def test_ambiguity_does_not_scan_and_refs_preserve_snapshot(self):
         self.write("other.py", "def target():\n    return 3\n")
-        with patch("helper.providers.scan_scheduled", side_effect=AssertionError("scan")):
+        with patch("helper.query.providers.scan_scheduled", side_effect=AssertionError("scan")):
             out = self.run_command("inspect", "target", "--recordings", str(self.archive))
             self.assertEqual(out["coverage"]["target"]["reason"], "ambiguous")
         ref = self.pinned_ref()

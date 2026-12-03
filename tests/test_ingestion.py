@@ -8,12 +8,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
-from helper import edit_hunks
+from helper.facts import edit_hunks
 from helper.core.options import ScanOptions
-from helper.projection import human
-from helper.reader import scan_file
-from helper.records import RecordCache, new_scope, records
-from helper import operation_facts
+from helper.ingest.projection import human
+from helper.ingest.reader import scan_file
+from helper.ingest.records import RecordCache, new_scope, records
+from helper.facts import operation_facts
 
 FIXTURE = ROOT / "tests/fixtures/recordings/pi-slice1.jsonl"
 

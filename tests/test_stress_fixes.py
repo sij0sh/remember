@@ -13,10 +13,10 @@ from test_signals import Fixture, bash, call, user  # noqa: E402
 
 from helper.graph import manifest_refs  # noqa: E402
 from helper.graph import classify  # noqa: E402
-from helper.episode_links import path_tokens  # noqa: E402
+from helper.facts.episode_links import path_tokens  # noqa: E402
 from helper.core.graph_output import render_table  # noqa: E402
 from helper.graph.queries import _domain_layer  # noqa: E402
-from helper.runtime import Runtime  # noqa: E402
+from helper.ops.runtime import Runtime  # noqa: E402
 
 
 def git(repo, *args):

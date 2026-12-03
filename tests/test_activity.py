@@ -8,7 +8,8 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from helper import catalog, runtime
+from helper.query import catalog
+from helper.ops import runtime
 from support import invoke
 
 FIXTURE = ROOT / "tests/fixtures/recordings/pi-slice1.jsonl"
@@ -115,7 +116,7 @@ class ActivityTests(unittest.TestCase):
 
     def test_operations_and_checkpoints_share_one_recording_scan(self):
         args = self.args("query", "SELECT count(*) AS n FROM operations CROSS JOIN checkpoints")
-        from helper import providers
+        from helper.query import providers
         original = providers.Providers.load_recordings
         calls = []
         def counted(instance):

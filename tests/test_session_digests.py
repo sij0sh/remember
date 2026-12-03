@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from helper.session_digests import PROMPT_CHARS, joined
+from helper.facts.session_digests import PROMPT_CHARS, joined
 from support import invoke
 from test_file_observations import ENV_DROP, pi_call
 

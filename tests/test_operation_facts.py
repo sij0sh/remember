@@ -9,11 +9,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
-from helper import commit_links, operation_facts
-from helper.git_resolve import GitResolver
+from helper.facts import commit_links, operation_facts
+from helper.git.resolve import GitResolver
 from helper.core.options import ScanOptions
-from helper.reader import scan_file
-from helper.records import RecordCache, new_scope
+from helper.ingest.reader import scan_file
+from helper.ingest.records import RecordCache, new_scope
 
 FIXTURE = ROOT / "tests/fixtures/recordings/pi-slice1.jsonl"
 
