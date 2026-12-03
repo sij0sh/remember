@@ -2,6 +2,17 @@
 
 One entry per release. A release bumps `VERSION` and adds one entry here.
 
+## [0.5.38] - unreleased
+
+Schema-agnostic `custom_entries` table plus lazy Fact-Plugin protocol (zero subprocesses unless needed).
+
+- `facts/custom_entries.py`: transient `custom_entries` table (one row per recorded harness `custom` event, full unclipped JSON `payload`); queryable via `json_extract(payload, ...)`; core never interprets opaque payloads.
+- `facts/plugins.py`: lazy subprocess Fact-Plugins configured via `settings.json` `plugins`, `$REMEMBER_PLUGINS`, or repeatable `--plugin`; a plugin spawns only when a SQL query names one of its declared `tables` or `investigate`/`checkpoint` finds a matching `custom_types` entry. Strict failure (exit 2) on invocation, mirroring `SubprocessGraphProvider`.
+- `query/catalog.py` / `query/providers.py` / `ops/runtime.py`: plugin table schemas feed SQLite planning, `plugin:<name>` providers, `load_plugins()` caching, and `describe` coverage; `query --plan` reports plugin ownership.
+- `ops/investigate.py`: merges active plugin leads (`evidence='plugin:<name>'`, superseded/rejected suppressed) with embedded `packet.requests` guard.
+- `ops/checkpoint.py` / `ops/runtime.py`: plugin `checkpoint_hints` (`files`, `verified_pitfalls`, `topics`) flow `investigate` → `checkpoint`; plugin pitfalls verified (paths exist, 0 commits since timestamp).
+- `tests/test_custom_entries_and_plugins.py`: 6 tests (extraction, matching/laziness, table projection, lead merge, checkpoint hints, strict failure).
+
 ## [0.5.37] - unreleased
 
 Antigravity evidence revival (stale `worq/fix-antigravity-evidence` ported to the packaged layout).

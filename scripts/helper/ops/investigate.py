@@ -358,6 +358,52 @@ class Packet:
         lead["relations"].update(relations or {})
         lead.update(extra or {})
 
+    def add_plugin_leads(self, plugin_leads):
+        """Merge active Fact-Plugin leads (evidence='plugin:<name>'); suppress superseded/rejected."""
+        for item in plugin_leads or ():
+            status = item.get("status", "active")
+            if status != "active":
+                self.suppress(f"plugin_{status}")
+                continue
+            category = item.get("category")
+            text = (item.get("text") or "").strip()
+            plugin_name = item.get("plugin") or "plugin"
+            if category not in CATEGORIES or not text:
+                continue
+            paths = list(item.get("paths") or ())
+            bases, matched, hits = self.match(text, paths)
+            if not bases:
+                bases = ["repo_context"]
+            if not matched and paths:
+                matched = paths[:MATCHED]
+            ref_val = item.get("cite")
+            if not ref_val:
+                raw_ref = item.get("ref")
+                ref_val = locator(raw_ref) if isinstance(raw_ref, dict) else str(raw_ref or f"plugin:{plugin_name}")
+            key = (f"plugin:{plugin_name}", category, ref_val, text)
+            if key in self.leads:
+                continue
+            lid = "lead:plugin:" + hashlib.sha256(
+                json.dumps([plugin_name, category, ref_val, text], separators=(",", ":")).encode()
+            ).hexdigest()[:16]
+            self.leads[key] = {
+                "section": "lead",
+                "id": lid,
+                "categories": [category],
+                "kinds": [f"plugin_{category}"],
+                "excerpt": excerpt(text),
+                "evidence": f"plugin:{plugin_name}",
+                "applicability": "repository",
+                "match_bases": bases,
+                "matched": matched,
+                "goal_hits": hits,
+                "session": item.get("session"),
+                "lane": None,
+                "timestamp": item.get("timestamp"),
+                "ref": ref_val,
+                "relations": {},
+            }
+
     def applicability(self, recording):
         root = (recording or {}).get("root")
         if not root:
@@ -561,7 +607,10 @@ class Packet:
         """Each lead's episode and up to three related episodes (D141)."""
         lookup, rows = providers.episodes, providers.tables.get("episode_links", [])
         for key, lead in self.leads.items():
-            episode = episode_links.episode_for(lookup, *self.requests[key])
+            req = self.requests.get(key)
+            if not req:
+                continue
+            episode = episode_links.episode_for(lookup, *req)
             if episode is None:
                 continue
             lead["episode_id"] = episode
@@ -870,6 +919,11 @@ def collect(args, providers, deadline, goal, paths, errors, sessions=True, graph
     tables = providers.tables
     packet.scan(providers.recordings, tables.get("operations", []), tables.get("commit_links", []),
                 tables.get("checkpoints", []), tables.get("summary_items", []), tables.get("summaries", []))
+    if providers.plugin_specs:
+        deadline.check()
+        providers.load_plugins(only_matching=True)
+        if providers.plugin_leads:
+            packet.add_plugin_leads(providers.plugin_leads)
     if active is not None:
         deadline.check()
         packet.active_task(active, state, providers.cache)

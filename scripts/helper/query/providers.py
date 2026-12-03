@@ -3,8 +3,8 @@ import os
 from types import SimpleNamespace
 from . import catalog
 from ..ingest import cite
-from ..facts import (commit_links, edit_hunks, episode_links, file_observations, message_segments, operation_facts,
-                     repo_files, session_digests, summaries)
+from ..facts import (commit_links, custom_entries, edit_hunks, episode_links, file_observations, message_segments,
+                     operation_facts, plugins, repo_files, session_digests, summaries)
 from ..git import file_history as git_file_history
 from ..graph import queries as graph_queries
 from .engine import Input
@@ -57,6 +57,12 @@ class Providers:
         self.episodes = None  # episode lookup {by_id, by_request} once the episodes provider loads
         # Exact seed needles (paths, errors, SHAs) for the scheduled scan's probe.
         self.needles = ()
+        self.plugin_specs = plugins.configured_plugins(args)
+        self.plugin_outputs = {}
+        self.plugin_tables = {}
+        self.plugin_table_owners = {}
+        self.plugin_leads = []
+        self.checkpoint_hints = {"files": [], "verified_pitfalls": [], "topics": []}
 
     def load(self, names):
         for provider in catalog.providers_for(names):
@@ -67,9 +73,16 @@ class Providers:
                 self.deadline.check()
 
     def input(self, name):
-        definition = catalog.CATALOG[name]
-        return Input(name, self.tables[name], self.coverage[definition.provider],
-                     list(definition.columns), definition.columns, definition.grain)
+        if name in catalog.CATALOG:
+            definition = catalog.CATALOG[name]
+            return Input(name, self.tables[name], self.coverage[definition.provider],
+                         list(definition.columns), definition.columns, definition.grain)
+        if name in self.plugin_tables:
+            cols = self.plugin_tables[name]
+            owner = self.plugin_table_owners[name]
+            return Input(name, self.tables[name], self.coverage[f"plugin:{owner}"],
+                         list(cols), cols, f"plugin table provided by {owner}")
+        raise KeyError(name)
 
     def load_graph(self):
         self.graph = graph_queries.get_graph(self.store, self.args)
@@ -133,13 +146,19 @@ class Providers:
         self.recording_files = list(files)
         self.recordings = []
         keep = {"recordings", "operations", "checkpoints", "links", "episodes", "segments",
-                "observations", "digests"}
-        self.loaded = [name for name in self.loaded if name not in keep]
+                "observations", "digests", "custom_entries"}
+        self.loaded = [name for name in self.loaded if name not in keep and not name.startswith("plugin:")]
         self.episodes = None
         for key in ("events", "rows", "sessions", "operations", "checkpoints", "summaries", "summary_items",
                     "summary_refs", "commit_links", "episodes", "episode_links", "message_segments",
-                    "file_observations", "change_observations", "session_digests"):
+                    "file_observations", "change_observations", "session_digests", "custom_entries",
+                    *self.plugin_tables):
             self.tables.pop(key, None)
+        self.plugin_outputs.clear()
+        self.plugin_tables.clear()
+        self.plugin_table_owners.clear()
+        self.plugin_leads = []
+        self.checkpoint_hints = {"files": [], "verified_pitfalls": [], "topics": []}
         self.load({"recordings", "operations", "checkpoints", "commit_links"})
 
     def load_recordings(self):
@@ -298,6 +317,74 @@ class Providers:
         coverage["source"] = "recorded checkpoints; boundaries resolved on recorded lanes"
         coverage["complete"] = coverage.get("complete", True) and self.coverage["recordings"]["complete"]
         self.coverage["checkpoints"] = coverage
+
+    def load_custom_entries(self):
+        rows, coverage = custom_entries.build(self.recordings, self.cache)
+        self.tables["custom_entries"] = rows
+        coverage["complete"] = coverage.get("complete", True) and self.coverage["recordings"].get("complete", False)
+        self.coverage["custom_entries"] = coverage
+
+    def _repo_meta(self):
+        root = self.resolver.repo(self.store.root)
+        head = (self.resolver.run(root, "rev-parse", "--verify", "HEAD") or "").strip().lower() if root else None
+        return {"root": self.store.root, "head": head or None}
+
+    def _parent_sessions(self):
+        parents = {}
+        for row in self.tables.get("sessions", []):
+            parent = row.get("parent_session")
+            if not parent:
+                continue
+            if row.get("session"):
+                parents[row["session"]] = parent
+            if row.get("recording_id"):
+                parents[row["recording_id"]] = parent
+        return parents
+
+    def load_plugins(self, specs=None, only_matching=True):
+        """Lazily invoke Fact-Plugins over custom_entries; zero spawns when none match."""
+        target_specs = list(specs) if specs is not None else list(self.plugin_specs)
+        if not target_specs:
+            return []
+        self.load({"custom_entries"})
+        entries = self.tables.get("custom_entries", [])
+        if only_matching:
+            target_specs = plugins.matching_plugins(target_specs, entries)
+        if not target_specs:
+            return []
+        repo_meta = self._repo_meta()
+        parent_sessions = self._parent_sessions()
+        ran = []
+        for spec in target_specs:
+            if spec.name in self.plugin_outputs:
+                ran.append(self.plugin_outputs[spec.name])
+                continue
+            self.deadline.check()
+            out = plugins.invoke_plugin(spec, repo_meta, entries, parent_sessions=parent_sessions,
+                                        cwd=self.store.root, seconds=min(plugins.TIMEOUT_SECONDS, self.deadline.remaining()))
+            self.plugin_outputs[spec.name] = out
+            provider_key = f"plugin:{spec.name}"
+            if provider_key not in self.loaded:
+                self.loaded.append(provider_key)
+            for tname, tdef in out["tables"].items():
+                self.tables[tname] = tdef["rows"]
+                self.plugin_tables[tname] = tdef["columns"]
+                self.plugin_table_owners[tname] = spec.name
+            self.coverage[provider_key] = {
+                "complete": self.coverage["custom_entries"].get("complete", False),
+                "plugin": spec.name,
+                "custom_types": list(spec.custom_types),
+                "tables": sorted(out["tables"]),
+                "leads": len(out["leads"]),
+            }
+            for lead in out["leads"]:
+                self.plugin_leads.append({**lead, "plugin": spec.name})
+            hints = out["checkpoint_hints"]
+            self.checkpoint_hints["files"].extend(hints.get("files") or ())
+            self.checkpoint_hints["verified_pitfalls"].extend(hints.get("verified_pitfalls") or ())
+            self.checkpoint_hints["topics"].extend(hints.get("topics") or ())
+            ran.append(out)
+        return ran
 
     def load_summaries(self):
         rows, items, refs, coverage = summaries.build(self.recordings, self.cache,

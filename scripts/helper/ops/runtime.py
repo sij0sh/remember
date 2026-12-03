@@ -15,7 +15,7 @@ from pathlib import Path
 from . import (activity, audit_presets, checkpoint, commit_rank, graph_cli, investigate, session_show, signals,
                target_history, trace)
 from ..query import catalog
-from ..facts import episode_links, repo_files
+from ..facts import episode_links, plugins, repo_files
 from ..graph import queries as graph_queries, manifest_refs
 from ..core import continuations, delivery
 from ..query.bindings import parse_params, parse_types, types_for
@@ -147,6 +147,7 @@ class Runtime:
         self.request = request
         self.args = request.args
         self.store = resolve_provider(self.args.repo, self.args.cache, getattr(self.args, 'graph_cmd', None))
+        self.checkpoint_hints = {"files": [], "verified_pitfalls": [], "topics": []}
 
     def base_argv(self):
         argv = list(self.request.argv)
@@ -193,21 +194,52 @@ class Runtime:
         supplied = custom_inputs(args)
         schemas = {name: item.columns for name, item in catalog.CATALOG.items()}
         schemas.update({name: item.types for name, item in supplied.items()})
+        plugin_specs = plugins.configured_plugins(args)
+        plugin_table_owners = {}
+        providers = None
+        for spec in plugin_specs:
+            for tname in spec.tables:
+                if tname not in schemas:
+                    plugin_table_owners[tname] = spec
+                    if tname in spec.table_schemas:
+                        schemas[tname] = spec.table_schemas[tname]
+        # Only spawn a plugin before SQLite planning if the SQL mentions a table whose columns aren't declared statically.
+        mentioned = plugins.sql_mentions_plugin_tables(plugin_specs, sql_text)
+        needs_probe = [spec for spec in mentioned if any(t not in schemas for t in spec.tables)]
+        if needs_probe:
+            providers = Providers(args, self.store, deadline)
+            providers.load_plugins(needs_probe, only_matching=False)
+            for tname, cols in providers.plugin_tables.items():
+                if tname not in schemas:
+                    schemas[tname] = cols
         with SQLiteQuery(schemas, deadline.remaining()) as engine:
             try:
                 reads = engine.plan(sql_text, parse_params(args.param))
             except ValueError as error:
                 raise ValueError(f"{error}; use describe TABLE for columns (SQLite dialect)") from None
             names = set(reads)
-            plan = {"tables": reads, "providers": catalog.providers_for(names), "budget": args.budget,
+            used_plugins = plugins.plugins_for_tables(plugin_specs, names)
+            planned_providers = list(catalog.providers_for(names))
+            if used_plugins:
+                for p in catalog.providers_for({"custom_entries"}):
+                    if p not in planned_providers:
+                        planned_providers.append(p)
+                for spec in used_plugins:
+                    planned_providers.append(f"plugin:{spec.name}")
+            plan = {"tables": reads, "providers": planned_providers, "budget": args.budget,
                     "limits": {key: getattr(args, key) for key in POLICIES[args.budget]},
                     "dialect": "sqlite", "retention": "transient"}
             if args.plan:
                 return Result({"operation": "query", "results": [{"table": name, "columns_read": columns,
-                                "provider": catalog.CATALOG[name].provider if name in catalog.CATALOG else "supplied"}
+                                "provider": (catalog.CATALOG[name].provider if name in catalog.CATALOG
+                                             else f"plugin:{plugin_table_owners[name].name}" if name in plugin_table_owners
+                                             else "supplied")}
                                for name, columns in reads.items()], "plan": plan}, argv=self.base_argv())
-            providers = Providers(args, self.store, deadline)
+            if providers is None:
+                providers = Providers(args, self.store, deadline)
             providers.load(names)
+            if used_plugins:
+                providers.load_plugins(used_plugins, only_matching=False)
             count = 0
             fingerprint = []
             for name in sorted(names):
@@ -734,6 +766,8 @@ class Runtime:
         providers.load({"commits", "changes"})
         packet, active_state = investigate.collect(args, providers, deadline, goal, paths, args.error,
                                                    sessions=not args.no_sessions)
+        self.checkpoint_hints.clear()
+        self.checkpoint_hints.update(providers.checkpoint_hints)
         active = packet.active
         deadline.check()
         leads = list(packet.leads.values())
@@ -810,7 +844,7 @@ def resume(p, args, argv, incoming):
 
 
 def run_describe(args, argv, expected):
-    rows = catalog.describe(args.table)
+    rows = catalog.describe(args.table, plugin_specs=plugins.configured_plugins(args))
     scope = {"common_commands": COMMON, "dialect": "sqlite"}
     if args.table is None:
         rows = [{"kind": "command", "name": name, "description": description}
@@ -902,7 +936,7 @@ def run_checkpoint(args, argv, expected):
     def history():
         with Deadline(30) as deadline:
             return runtime.investigate(deadline).document["results"]
-    doc = checkpoint.build(args, runtime.store, GitResolver(), history)
+    doc = checkpoint.build(args, runtime.store, GitResolver(), history, hints=runtime.checkpoint_hints)
     sys.stdout.write(json.dumps(doc, indent=2) + "\n")
     return 0
 

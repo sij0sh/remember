@@ -82,6 +82,8 @@ GRAPH_SHARED = (
     arg("--cache", help="Cache parent outside source tree; default $XDG_CACHE_HOME/remember"),
     arg("--graph-cmd", help="External source-graph indexer command (else $REMEMBER_GRAPH_CMD; default built-in); "
         "see references/graph.md"),
+    arg("--plugin", action="append", default=[],
+        help="Fact-Plugin JSON descriptor or config file path (else settings.json plugins / $REMEMBER_PLUGINS); repeatable"),
     arg("--snapshot", help="Use the current cached snapshot ID instead of capturing source; superseded IDs fail"),
     arg("--exclude", action="append", help="Exclude relative-path/component glob; repeatable"),
     arg("--max-files", type=positive, help="Capture file count limit (20000)"),
@@ -210,7 +212,7 @@ def derive(args):
     if args.action == "query":
         args.limit = explicit_limit or args.max_query_rows or 200
         args.max_query_rows = max(args.max_query_rows or 1000, args.limit + getattr(args, "offset", 0))
-    for key, value in {"repo": ".", "cache": None, "graph_cmd": None, "snapshot": None, "exclude": [], "max_files": 20000,
+    for key, value in {"repo": ".", "cache": None, "graph_cmd": None, "plugin": [], "snapshot": None, "exclude": [], "max_files": 20000,
                        "max_file_bytes": 1024*1024, "max_total_bytes": 32*1024*1024,
                        "limit": 30, "offset": 0, "max_bytes": 12000, "verbose": False,
                        "format": None, "fields": None, "path": None, "kind": None,

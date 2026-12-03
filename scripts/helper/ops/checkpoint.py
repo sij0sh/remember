@@ -89,9 +89,34 @@ def live_files(root, queue):
     return out
 
 
-def pitfalls(resolver, root, rows):
-    """Assistant findings whose referenced paths still exist and have no commits since the finding."""
+def pitfalls(resolver, root, rows, plugin_pitfalls=()):
+    """Assistant findings and plugin pitfall hints whose referenced paths still exist and have no commits since."""
     base, out = Path(root), []
+    for item in plugin_pitfalls or ():
+        if isinstance(item, dict):
+            text = line(item.get("text") or item.get("statement"))
+            paths = [str(p).strip().removeprefix("./") for p in (item.get("paths") or ())
+                     if isinstance(p, str) and p.strip()]
+            stamp = item.get("timestamp")
+            if not text or len(text) < 10:
+                continue
+            if paths and stamp:
+                if not all((base / p).is_file() for p in paths):
+                    continue
+                since = resolver.run(root, "log", "--oneline", f"--since={stamp}", "--", *paths)
+                if since is None or since.strip():
+                    continue
+                entry = f"{text} (0 commits on {', '.join(paths[:2])} since {str(stamp)[:10]})"
+            else:
+                continue
+        elif isinstance(item, str) and len(line(item)) >= 10:
+            entry = line(item)
+        else:
+            continue
+        if entry not in out:
+            out.append(entry)
+            if len(out) >= MAX_PITFALLS:
+                return out
     for row in rows:
         if (row.get("section") != "lead" or row.get("active_context")
                 or "assistant_finding" not in (row.get("kinds") or ())):
@@ -130,7 +155,7 @@ def paths_of(values):
     return list(dict.fromkeys(p.strip().removeprefix("./") for p in values or () if p and p.strip()))
 
 
-def build(args, store, resolver, history):
+def build(args, store, resolver, history, hints=None):
     """CuratedCheckpoint v2 dict. `history()` returns investigate rows; it may raise ValueError (no usable goal)."""
     goal = " ".join(args.goal or ()).strip()
     if not goal:
@@ -148,8 +173,10 @@ def build(args, store, resolver, history):
     except (ValueError, OSError):
         graph = None
     repo = repo_info(resolver, root)
+    hint_files = paths_of((hints or {}).get("files"))
+    hint_pitfalls = list((hints or {}).get("verified_pitfalls") or ())
     files = live_files(root, [*targets, *(impact_paths(graph, targets) if graph and targets else ()),
-                              *prior_paths(rows)])
+                              *hint_files, *prior_paths(rows)])
     baseline = None if args.no_baseline else (args.baseline or detect_baseline(root))
     thinking = args.thinking
     task = {"goal": goal, **({"targets": targets} if targets else {}),
@@ -158,7 +185,7 @@ def build(args, store, resolver, history):
            "recommended_thinking": thinking, "files": files}
     if baseline:
         doc["baseline_cmd"] = baseline
-    if args.include_pitfalls and repo and (found := pitfalls(resolver, repo["root"], rows)):
+    if args.include_pitfalls and repo and (found := pitfalls(resolver, repo["root"], rows, hint_pitfalls)):
         doc["verified_pitfalls"] = found
     if thinking != "off":
         doc["orient_think"] = "Checking git state and reading relevant files."

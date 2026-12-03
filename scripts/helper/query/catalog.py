@@ -1,7 +1,7 @@
 """Declarative public table catalog. Dependencies drive execution and schema help."""
 from dataclasses import dataclass
-from ..facts import (commit_links, edit_hunks, episode_links, file_observations, message_segments, operation_facts,
-                     repo_files, session_digests, summaries)
+from ..facts import (commit_links, custom_entries, edit_hunks, episode_links, file_observations, message_segments,
+                     operation_facts, repo_files, session_digests, summaries)
 from ..git import file_history as git_file_history
 from ..graph.queries import TABLES
 from ..ingest.projection import FIELDS
@@ -61,13 +61,16 @@ CATALOG = {
                            ("item_id",), "transient"),
     "summary_refs": Table(summaries.REF_COLUMNS, "summaries", summaries.REF_GRAIN,
                           ("ref_id",), "transient"),
+    "custom_entries": Table(custom_entries.COLUMNS, "custom_entries", custom_entries.GRAIN,
+                            ("recording_id", "entry_id"), "transient"),
 }
 DEPENDENCIES = {"graph": (), "recordings": (), "git": (), "links": ("recordings",),
                 "edits": ("recordings", "graph"), "operations": ("recordings",),
                 "checkpoints": ("recordings",), "summaries": ("checkpoints",), "segments": ("recordings",),
                 "episodes": ("recordings", "operations", "links"),
                 "observations": ("recordings", "operations"), "status": (),
-                "digests": ("recordings", "operations", "links")}
+                "digests": ("recordings", "operations", "links"),
+                "custom_entries": ("recordings",)}
 
 
 def providers_for(names):
@@ -83,9 +86,26 @@ def providers_for(names):
     return ordered
 
 
-def describe(name=None):
-    if name and name not in CATALOG:
-        raise ValueError(f"Unknown table {name!r}; tables: {', '.join(CATALOG)}")
-    return [{"name": key, "columns": item.columns, "grain": item.grain, "keys": list(item.keys),
+def describe(name=None, plugin_specs=()):
+    plugin_entries = {}
+    for spec in plugin_specs or ():
+        for tname in spec.tables:
+            if tname in CATALOG or tname in plugin_entries:
+                continue
+            plugin_entries[tname] = {
+                "name": tname,
+                "columns": dict(spec.table_schemas.get(tname) or {}),
+                "grain": f"plugin table provided by {spec.name}",
+                "keys": [],
+                "provider": f"plugin:{spec.name}",
+                "dependencies": ["recordings", "custom_entries"],
+                "retention": "transient",
+            }
+    all_names = (*CATALOG, *plugin_entries)
+    if name and name not in CATALOG and name not in plugin_entries:
+        raise ValueError(f"Unknown table {name!r}; tables: {', '.join(all_names)}")
+    rows = [{"name": key, "columns": item.columns, "grain": item.grain, "keys": list(item.keys),
              "provider": item.provider, "dependencies": list(DEPENDENCIES[item.provider]), "retention": item.retention}
             for key, item in CATALOG.items() if name is None or key == name]
+    rows += [entry for key, entry in plugin_entries.items() if name is None or key == name]
+    return rows
