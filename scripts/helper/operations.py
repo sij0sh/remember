@@ -194,7 +194,7 @@ GRAPH_ARGS = (
 
 def constants():
     """Values owned by other modules, resolved when a parser is built (avoids import cycles)."""
-    from .budget import POLICIES
+    from .core.budget import POLICIES
     from .graph_build import PREDICATES
     from .whole_repo import MAX_BYTES, MAX_LINES, TEXT_BYTES
     return {"PREDICATES": tuple(PREDICATES), "POLICIES": tuple(POLICIES),

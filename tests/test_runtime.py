@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
-from helper import continuations
+from helper.core import continuations
 from helper.engine import SQLiteQuery
 from helper.runtime import Runtime, Request, parser, normalize
 from support import invoke

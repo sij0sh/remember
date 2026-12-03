@@ -11,8 +11,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
-from helper import continuations, operations, reconciliation
-from helper.options import ScanOptions
+from helper.core import continuations
+from helper import operations, reconciliation
+from helper.core.options import ScanOptions
 from helper.reader import scan_file
 from helper.records import new_scope
 from support import invoke

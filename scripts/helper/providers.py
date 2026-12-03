@@ -6,8 +6,8 @@ from . import (catalog, cite, commit_links, edit_hunks, episode_links, file_obse
 from .engine import Input
 from .root_map import parse_root_map, remap
 from .git_resolve import GitResolver
-from .graph_store import canonical_path, digest
-from .options import DiscoveryOptions, ScanOptions
+from .core.util import canonical_path, digest
+from .core.options import DiscoveryOptions, ScanOptions
 from .projection import clean, human
 from .recording_scan import DiscoveryUnavailable, lineages, scan_group, scan_project, scan_scheduled, text_budget
 from .discovery import candidate_files

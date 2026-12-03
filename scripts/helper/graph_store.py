@@ -7,48 +7,17 @@ import os
 import platform
 import re
 import stat
-import subprocess
 import tempfile
 import time
 from pathlib import Path
-from .budget import check, timeout
+from .core.budget import check
+from .core.util import canonical, digest, git_exec
 
 SCHEMA = 1
 DEFAULT_EXCLUDES = (".git", ".hg", ".svn", "__pycache__", "node_modules", ".venv", "venv",
                     ".remember", ".pytest_cache", "target", "dist", "build")
 ID = re.compile(r"^snapshot:[0-9a-f]{64}$")
 SUPERSEDED = "superseded or evicted; rerun the original request"
-
-
-def canonical(value):
-    return json.dumps(value, sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode()
-
-
-def digest(value):
-    return hashlib.sha256(canonical(value)).hexdigest()
-
-
-def canonical_path(name):
-    """One spelling for one file: compare paths after resolve(), not literally.
-
-    Symlinked roots (/var vs /private/var, macOS tempdirs) and NTFS short names
-    or junctions make the same file spell differently mid-run: argv helpers resolve
-    paths while recorded refs keep the harness spelling. Absolute fallback keeps
-    the comparison total for paths whose ancestors are unreadable or missing.
-    """
-    try:
-        return str(Path(name).expanduser().resolve())
-    except OSError:
-        return str(Path(name).absolute())
-
-
-def git(root, *args):
-    try:
-        p = subprocess.run(["git", "--no-optional-locks", "-C", str(root), *args],
-                           capture_output=True, timeout=timeout(30))
-        return p.stdout.decode("utf-8", "surrogateescape") if p.returncode == 0 else None
-    except (OSError, subprocess.TimeoutExpired):
-        return None
 
 
 def exclusions(root, extra):
@@ -72,7 +41,7 @@ def excluded(path, rules):
 
 def inventory(root, rules, max_files):
     """Git ignore rules when available; explicit glob exclusions in either mode."""
-    raw = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate")
+    raw = git_exec(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate")
     paths, omissions, complete = [], [], True
     mode = "git" if raw is not None else "directory"
     if raw is not None:
@@ -200,8 +169,8 @@ def capture(root, *, max_files=20000, max_file_bytes=1024*1024, max_total_bytes=
     return {"root": str(root), "files": files, "inventory": coverage,
             "exclusion_rules": rules, "extra_exclusions": list(exclude),
             "git": {"available": coverage["mode"] == "git",
-                    "head": (git(root, "rev-parse", "--verify", "HEAD") or "").strip() or None,
-                    "status": git(root, "status", "--porcelain=v1", "--untracked-files=all", "--", ".")}}
+                    "head": (git_exec(root, "rev-parse", "--verify", "HEAD") or "").strip() or None,
+                    "status": git_exec(root, "status", "--porcelain=v1", "--untracked-files=all", "--", ".")}}
 
 
 def textless(source):
@@ -241,7 +210,7 @@ def producer_identity():
     base = Path(__file__).parent
     sources = {name: hashlib.sha256((base / name).read_bytes()).hexdigest() for name in
                ("graph_build.py", "graph_store.py", "repo_files.py", "code_symbols.py", "import_targets.py",
-                "syntax_calls.py")}
+                "syntax_calls.py", "manifest_refs.py", "python_roots.py")}
     packages = {}
     for name in ("tree-sitter", "tree-sitter-bash", "tree-sitter-go", "tree-sitter-javascript",
                  "tree-sitter-rust", "tree-sitter-typescript"):

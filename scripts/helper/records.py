@@ -1,5 +1,5 @@
 """Bounded JSONL reading, raw refs, and record caches. No filesystem writes."""
-from .budget import check
+from .core.budget import check
 from . import zstd
 import hashlib
 import json
@@ -227,7 +227,7 @@ class RecordCache:
         return self._records[key]
 
     def payload(self, event):
-        from .git_commands import value_text
+        from .core.util import value_text
         from .profiles import pointer
         if not event:
             return ""

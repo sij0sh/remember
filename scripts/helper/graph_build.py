@@ -1,5 +1,5 @@
 """Evidence graph producers: syntax, import resolution and conservative Python calls."""
-from .budget import check
+from .core.budget import check
 import ast
 import collections
 import gc
@@ -7,7 +7,7 @@ import re
 from pathlib import PurePosixPath
 
 from . import import_targets, manifest_refs, repo_files, syntax_calls
-from .graph_store import digest
+from .core.util import digest
 
 PREDICATES = {
     "CONTAINS": "Directory/file containment; never an impact propagation edge.",

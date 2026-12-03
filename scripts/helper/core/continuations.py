@@ -1,7 +1,7 @@
 """Versioned replay descriptors: data only, no shell or executable code."""
 import base64
 import json
-from .graph_store import digest
+from .util import digest
 
 PREFIX = "continue:"
 # history replays as an expansion: a fresh bounded scan, not a pinned page.

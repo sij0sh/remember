@@ -7,7 +7,7 @@ delivery, only coverage gaps make a result partial.
 import copy
 import sys
 from .envelope import SCHEMA_VERSION
-from .graph_store import canonical
+from .util import canonical
 from .graph_output import check_fields, project_rows, render_table
 
 # Room for the continuation token itself when sizing a budget for an oversized row.

@@ -16,7 +16,7 @@ from helper import graph_cli, runtime, target_history
 from helper.operations import derive
 from helper.edit_hunks import anchor
 from helper.graph_store import Store
-from helper.budget import Deadline
+from helper.core.budget import Deadline
 from helper.providers import Providers
 from support import invoke
 

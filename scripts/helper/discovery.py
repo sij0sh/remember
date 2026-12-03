@@ -1,5 +1,5 @@
 """Recording discovery: settings, candidate files, harness grouping, project filter."""
-from .budget import check
+from .core.budget import check
 import json
 import ntpath
 import os
@@ -10,10 +10,11 @@ from pathlib import Path
 from .profiles import PROFILES, detected, recorded_root, windows_path
 from .records import new_scope, records
 from . import antigravity, zstd
+from .core.paths import DEFAULT_SETTINGS
 
 # Default archive locations per harness; settings.json at the skill root overrides them.
 SETTINGS = Path(os.environ.get("TRACE_SESSIONS_SETTINGS")
-                or Path(__file__).resolve().parents[2] / "settings.json")
+                or DEFAULT_SETTINGS)
 FALLBACK_RECORDINGS = {"pi": ["~/.pi/agent/sessions"], "codex": ["~/.codex/sessions"],
                        "claude-code": ["~/.claude/projects"], "dsh": ["~/.dsh/sessions"],
                        "antigravity": ["~/.gemini/antigravity-cli/brain", "~/.gemini/antigravity/brain"]}

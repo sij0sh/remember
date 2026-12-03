@@ -15,7 +15,7 @@ from .discovery import normalized_root
 from .root_map import parse_root_map, remap
 from .git_resolve import GitResolver
 from .graph_store import require_current
-from .options import command_line
+from .core.options import command_line
 from .projection import clean, human, next_for
 from .records import RecordCache
 

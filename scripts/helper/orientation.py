@@ -84,7 +84,7 @@ def _investigate_args(args, store):
 def packet(args, store):
     """(views, first-round leads, coverage) from the shared selector."""
     from . import investigate
-    from .budget import Deadline
+    from .core.budget import Deadline
     from .providers import Providers
     options = _investigate_args(args, store)
     with Deadline(SECONDS) as deadline:

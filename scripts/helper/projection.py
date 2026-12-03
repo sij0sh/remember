@@ -1,10 +1,10 @@
 """One row schema and one projection path for display and SQL."""
 import json
 import sys
-from pathlib import Path
 
-from .envelope import clip
-from .options import command_line
+from .core.paths import ENTRYPOINT
+from .core.envelope import clip
+from .core.options import command_line
 
 # Every row has this schema, whatever the harness; fields a harness did not record are absent.
 FIELDS = ("session", "parent_session", "independent_session", "harness", "kind", "role", "turn", "turn_basis",
@@ -43,7 +43,7 @@ def clean(e, args=None, complete=False):
 
 def next_for(e):
     """Follow-up for a recorded event: its exchange, through the common show operation."""
-    remember = Path(__file__).resolve().parents[1] / "remember.py"
+    remember = ENTRYPOINT
     # The JSON ref resolves anywhere; a cite token only under configured recording roots.
     return [{"purpose": "Read this recorded exchange and its turn's request",
              "argv": command_line([sys.executable, str(remember), "show", json.dumps(e["ref"], separators=(",", ":"))])}]

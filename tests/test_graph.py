@@ -19,7 +19,7 @@ from helper.graph_queries import TABLES, impact, reference
 class GraphTests(GraphCase):
     def test_directory_without_git_or_recordings(self):
         self.fixture()
-        with patch("helper.graph_store.git", return_value=None):
+        with patch("helper.graph_store.git_exec", return_value=None):
             graph = self.graph()
         self.assertEqual(graph.body["source"]["inventory"]["mode"], "directory")
         consumers, limits = graph.walk(graph.seeds("core.py", "file"), depth=3, impact=True)
@@ -400,7 +400,7 @@ class GraphTests(GraphCase):
         self.assertEqual(out["results"], [{"blob": {"encoding": "hex", "value": "00ff"}, "value": "inf"}])
 
     def test_envelope_coverage_reports_omitted_rows(self):
-        from helper.envelope import load_rows
+        from helper.core.envelope import load_rows
         self.write("a.py", "")
         out = self.cli("map", "--whole-repo-lines", "0", "--limit", "1", "--no-primer")
         _, coverage = load_rows(json.dumps(out))

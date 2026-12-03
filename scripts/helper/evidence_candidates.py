@@ -10,8 +10,8 @@ import os
 import re
 
 from . import error_signatures
-from .budget import check
-from .graph_store import canonical_path
+from .core.budget import check
+from .core.util import canonical_path
 
 CHUNK = 1024 * 1024
 MAX_SYMBOL_PATHS = 3

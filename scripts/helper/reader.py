@@ -5,8 +5,8 @@ import re
 from pathlib import Path
 
 from . import antigravity
-from .profiles import (PROFILES, content_text, detected, field, first, interpret,
-                       matches, pointer, recorded_root, resolve_path, stamp)
+from .profiles import PROFILES, detected, field, first, interpret, matches, pointer, recorded_root, resolve_path, stamp
+from .core.util import content_text
 from .records import records, safe_ref  # re-exported for existing callers
 
 
@@ -58,7 +58,7 @@ def _store_text(event, text, options, scope):
     scope["text_truncated_events"] += 1
     scope["text_bytes_omitted"] += size
     scope["text_complete"] = False
-    from .envelope import clip
+    from .core.envelope import clip
     shown = clip(full, options.preview_chars, needle)
     event.update(shown, text_state="budget_omitted")
 

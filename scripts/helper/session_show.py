@@ -3,8 +3,8 @@ from types import SimpleNamespace
 
 from . import cite
 from .discovery import candidate_files
-from .envelope import incomplete
-from .options import DiscoveryOptions, ScanOptions
+from .core.envelope import incomplete
+from .core.options import DiscoveryOptions, ScanOptions
 from .projection import clean
 from .recording_scan import scan_group, text_budget
 

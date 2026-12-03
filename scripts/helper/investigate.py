@@ -10,9 +10,9 @@ import re
 
 from . import (cite, commit_links, commit_rank, episode_links, error_signatures, evidence_candidates,
                message_segments, operation_facts, reconciliation)
-from .budget import check
-from .graph_store import canonical_path, digest
-from .options import ScanOptions
+from .core.budget import check
+from .core.util import canonical_path, digest
+from .core.options import ScanOptions
 from .projection import human
 from .reader import scan_file
 from .records import new_scope

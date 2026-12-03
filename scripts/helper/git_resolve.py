@@ -3,7 +3,7 @@ import os
 import re
 import subprocess
 from pathlib import Path
-from .budget import timeout as remaining_timeout
+from .core.budget import timeout as remaining_timeout
 
 from .git_commands import normalize_subject, SHA
 

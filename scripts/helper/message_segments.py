@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 
-from .graph_store import canonical_path
+from .core.util import canonical_path
 
 GRAIN = "one typed span of one recorded message"
 KINDS = ("prose", "reference", "quote", "code", "harness_context", "unknown")

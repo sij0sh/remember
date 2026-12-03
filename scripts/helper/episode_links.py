@@ -12,8 +12,8 @@ import json
 import re
 
 from . import error_signatures, evidence_candidates, message_segments
-from .budget import check
-from .graph_store import canonical_path
+from .core.budget import check
+from .core.util import canonical_path
 from .projection import human
 from .target_history import CORRECTION
 

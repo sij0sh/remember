@@ -4,10 +4,10 @@ import os
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from .graph_store import canonical_path
+from .core.util import canonical_path
 from .reader import scan_file
-from .budget import check
-from .options import TEXT_BYTES_DEFAULT, TEXT_BYTES_AUTO_CAP
+from .core.budget import check
+from .core.options import TEXT_BYTES_DEFAULT, TEXT_BYTES_AUTO_CAP
 from . import zstd
 
 # Pi does not export PI_SESSION_ID; detect an in-flight Pi session by recent mtime + active toolCall tail.
@@ -152,7 +152,7 @@ def scan_project(args, root, scope):
     independent session, scanned counts recordings before exclusion. Discovery failure raises
     DiscoveryUnavailable; scan and deadline errors propagate unchanged."""
     from .discovery import candidate_files
-    from .options import DiscoveryOptions, ScanOptions
+    from .core.options import DiscoveryOptions, ScanOptions
     options = DiscoveryOptions(files=tuple(getattr(args, "recordings", [])), project=root,
                                also_roots=tuple(getattr(args, "project_root", [])),
                                max_files=args.max_recordings, max_candidates=args.max_candidates)
@@ -248,7 +248,7 @@ def scan_scheduled(args, root, scope, exclude_files=(), needles=()):
     bytes are charged to the same allowance; unused match bytes lend forward.
     Returns (kept, groups, keys, excluded, scanned, allocation)."""
     from .discovery import candidate_files
-    from .options import DiscoveryOptions, EXPLORE_SHARE, ScanOptions
+    from .core.options import DiscoveryOptions, EXPLORE_SHARE, ScanOptions
     options = DiscoveryOptions(files=tuple(getattr(args, "recordings", [])), project=root,
                                also_roots=tuple(getattr(args, "project_root", [])),
                                max_files=args.max_candidates, max_candidates=args.max_candidates)

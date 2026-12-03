@@ -4,7 +4,6 @@ import os
 import re
 from pathlib import Path
 
-from .profiles import content_text
 
 SHA = r"[0-9a-f]{7,40}"
 GIT_GLOBAL = r"(?:-[Cc]\s+(?:\"[^\"]*\"|'[^']*'|\S+)\s+|--(?:no-pager|git-dir|work-tree|namespace|exec-path|config-env)(?:=\S+|\s+\S+)?\s+)*"
@@ -33,30 +32,6 @@ def q(value):
         except ValueError:
             return value[1:-1].replace('\\"', '"').replace("\\n", "\n").replace("\\\\", "\\")
     return value
-
-
-def value_text(value):
-    """Plain text from a recorded payload value without losing container text."""
-    if isinstance(value, str):
-        return value
-    if isinstance(value, list):
-        text = content_text(value)
-        if text:
-            return text
-        parts = []
-        for item in value:
-            if isinstance(item, dict):
-                inner = item.get("content")
-                if isinstance(inner, str):
-                    parts.append(inner)
-                elif isinstance(inner, list):
-                    parts.append(content_text(inner))
-            elif isinstance(item, str):
-                parts.append(item)
-        return "\n".join(p for p in parts if p)
-    if isinstance(value, dict):
-        return json.dumps(value, ensure_ascii=True)
-    return "" if value is None else str(value)
 
 
 def heredocs(text):

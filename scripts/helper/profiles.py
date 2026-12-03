@@ -4,11 +4,12 @@ import json
 import ntpath
 import posixpath
 import re
-from pathlib import Path
 
 from . import antigravity
+from .core.paths import PROFILES_DIR
+from .core.util import content_text
 
-PROFILE_DIR = Path(__file__).resolve().parents[1] / "profiles"
+PROFILE_DIR = PROFILES_DIR
 
 
 def load_profiles():
@@ -172,14 +173,6 @@ def resolve_path(raw, cwd, root):
         except ValueError:
             pass
     return raw.replace("\\", "/"), "external"
-
-
-def content_text(value):
-    if isinstance(value, str):
-        return value
-    if isinstance(value, list):
-        return "\n".join(str(x.get("text", "")) for x in value if isinstance(x, dict) and x.get("type") in ("text", "input_text", "output_text"))
-    return ""
 
 
 # Per-harness read adapters (D145): recorded read result -> observed text and its extent.

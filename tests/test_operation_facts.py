@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 from helper import commit_links, operation_facts
 from helper.git_resolve import GitResolver
-from helper.options import ScanOptions
+from helper.core.options import ScanOptions
 from helper.reader import scan_file
 from helper.records import RecordCache, new_scope
 

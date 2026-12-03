@@ -167,7 +167,7 @@ class TraceLinkTests(unittest.TestCase):
     def test_trace_emits_link_rows_and_episode_continuations(self):
         import json
         import tempfile
-        from helper.options import ScanOptions
+        from helper.core.options import ScanOptions
         from helper.reader import scan_file
         from helper.records import new_scope
         from support import invoke

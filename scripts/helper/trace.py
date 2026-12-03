@@ -8,8 +8,9 @@ request, result or state. All projections are invocation-local.
 import json
 import re
 
-from . import cite, continuations, episode_links, message_segments, reconciliation
-from .graph_store import digest
+from . import cite, episode_links, message_segments, reconciliation
+from .core import continuations
+from .core.util import digest
 from .reader import message_graph
 
 MAX_DEEPEN = 2

@@ -15,7 +15,7 @@ from helper import antigravity, cite, commit_links, edit_hunks, file_observation
 from helper import operation_facts  # noqa: E402
 from helper.discovery import candidate_files  # noqa: E402
 from helper.git_resolve import GitResolver  # noqa: E402
-from helper.options import DiscoveryOptions, ScanOptions  # noqa: E402
+from helper.core.options import DiscoveryOptions, ScanOptions  # noqa: E402
 from helper.profiles import detected, read_view  # noqa: E402
 from helper.reader import scan_file  # noqa: E402
 from helper.records import RecordCache, new_scope, read_ref  # noqa: E402
