@@ -16,10 +16,13 @@ from pathlib import Path
 
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 EXIT_CODE_RE = re.compile(r"^Command exited with code (-?\d+)\.\s*$")
+SPAWN_FAILURE_RE = re.compile(r"^Command failed to run: fork/exec.*$")
+TIMESTAMP_RE = re.compile(r"^(?:Created|Completed) At: \d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?\s*$")
 SHOWING_RE = re.compile(r"^Showing lines (\d+)-(\d+) of (\d+)\s*$")
 LINE_RE = re.compile(r"^(\d+): ?(.*)$")
 PREAMBLE_RE = re.compile(r"^(?:Created|Completed) At: ")
 TRUNCATION_MARKER = "The tool's output was truncated due to being too long."
+EOF_NOTICE = "(no newline at end of file)"
 
 
 def conversation_id(path):
@@ -182,21 +185,71 @@ def session_metadata(path):
             "parent_session": parent_session}
 
 
-def extract_exit_code(text):
-    """Command exit code from Antigravity run_command preamble (before Command output:), else None."""
+def strip_timestamp_preamble(text):
+    """Text without the leading Antigravity Created/Completed At preamble (display boundary only).
+
+    Only a leading run of strict ISO timestamp lines and blank separators is removed;
+    the first substantive line (including ``Command output:``) stops the strip so
+    timestamp-looking body lines survive. Raw payloads are never mutated by callers.
+    """
     if not isinstance(text, str) or not text:
-        return None
+        return text
+    lines = text.splitlines()
+    index = 0
+    while index < len(lines) and (not lines[index].strip() or TIMESTAMP_RE.match(lines[index])):
+        index += 1
+    return "\n".join(lines[index:])
+
+
+def command_evidence(text):
+    """(exit_code, spawn_failed) from an Antigravity run_command preamble, else (None, False).
+
+    Scans the first 15 lines before ``Command output:``; strict timestamp lines and
+    blanks are skipped. The first substantive preamble line matching the anchored
+    fork/exec diagnostic is a spawn failure (no invented code); ``EXIT_CODE_RE``
+    matches yield the recorded code. Stdout after ``Command output:`` is ignored.
+    """
+    if not isinstance(text, str) or not text:
+        return None, False
+    exit_code, spawn_failed = None, False
     for line in text.splitlines()[:15]:
         if line == "Command output:":
             break
+        if not line.strip() or TIMESTAMP_RE.match(line):
+            continue
+        if SPAWN_FAILURE_RE.match(line):
+            return None, True
         match = EXIT_CODE_RE.match(line)
         if match:
-            return int(match.group(1))
-    return None
+            exit_code = int(match.group(1))
+    if spawn_failed:
+        return None, True
+    return exit_code, False
 
 
-def command_result(exit_code, status_outcome):
-    """(exit_code, outcome) for a GENERIC result paired with run_command."""
+def extract_exit_code(text):
+    """Command exit code from Antigravity run_command preamble (before Command output:), else None.
+
+    Compatibility alias for :func:`command_evidence`; spawn failures report ``None``.
+    """
+    code, _ = command_evidence(text)
+    return code
+
+
+def command_result(evidence, status_outcome):
+    """(exit_code, outcome) for a GENERIC result paired with run_command.
+
+    ``evidence`` is a ``command_evidence`` ``(exit_code, spawn_failed)`` tuple;
+    a bare int/None exit code is also accepted for backwards compatibility.
+    A spawn failure is ``failed`` with a ``None`` (SQL NULL) code and never
+    fabricates one.
+    """
+    if isinstance(evidence, tuple) and len(evidence) == 2:
+        exit_code, spawn_failed = evidence
+    else:
+        exit_code, spawn_failed = evidence, False
+    if spawn_failed:
+        return None, "failed"
     if status_outcome == "failed":
         return exit_code, "failed"
     if exit_code == 0:
@@ -228,13 +281,26 @@ def read_view(text, arguments):
     if not header:
         return None
     start, end, total = int(header.group(1)), int(header.group(2)), int(header.group(3))
+    if not 1 <= start <= end <= total:
+        return None
     body = lines[index + 1:]
+    # A single structural EOF trailer is not content: pop it (and one blank
+    # separator before it where the formatter emits one) before validation.
+    if body and body[-1].strip() == EOF_NOTICE:
+        body.pop()
+        if body and not body[-1].strip():
+            # Only drop the separator when numbered content remains on both sides
+            # of the decision; a body that is only blank stays invalid below.
+            body.pop()
     matched = [LINE_RE.match(line) for line in body]
     if not matched or not all(matched):
         return None
     expected = end - start + 1
-    if len(matched) != expected or int(matched[0].group(1)) != start or int(matched[-1].group(1)) != end:
+    if len(matched) != expected:
         return None
+    for offset, match in enumerate(matched):
+        if int(match.group(1)) != start + offset:
+            return None
     arguments = arguments if isinstance(arguments, dict) else {}
     byte_offset = _int(arguments.get("ByteOffset"))
     ranged = any(_int(arguments.get(k)) is not None for k in ("StartLine", "EndLine", "ByteOffset"))
