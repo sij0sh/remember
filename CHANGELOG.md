@@ -2,6 +2,16 @@
 
 One entry per release. A release bumps `VERSION` and adds one entry here.
 
+## [0.5.37] - unreleased
+
+Antigravity evidence revival (stale `worq/fix-antigravity-evidence` ported to the packaged layout).
+
+- `ingest/antigravity.py`: `SPAWN_FAILURE_RE` (`^Command failed to run: fork/exec`), strict ISO `TIMESTAMP_RE`, `EOF_NOTICE`; new `strip_timestamp_preamble()` (display-boundary only, raw preserved) and `command_evidence()` (first 15 preamble lines, timestamps/blanks skipped, stops at `Command output:`, spawn → `(None, True)`); `extract_exit_code()` kept as an alias; `command_result()` maps spawn to `failed` with `NULL` code (no invented code); `read_view()` pops a single EOF trailer (+ one blank separator), enforces `1<=start<=end<=total`, length and fully sequential per-line numbers; `ByteOffset` never `complete`.
+- `ingest/reader.py`: stash tuple evidence pre-clip (`_ag_evidence`), pair via `command_result`, pop stash keys on all orphan paths with no leaks; positional pairing, tight-budget extraction, and background/`unknown` semantics unchanged.
+- `facts/edit_hunks.py`: `shape(lines, deletion_anchors=True)` (default preserves pending-deletion neighbor behavior; `False` suppresses deletion-only anchors).
+- `facts/file_observations.py`: argument-only `antigravity_edit_arguments` (`original is None`) stays `native_patch` and never replays from a newly complete same-lane read.
+- `ops/signals.py` / `ops/investigate.py`: Antigravity-aware display-boundary preamble strip before `visible` collapse/empty-check/160-char budget; metadata-only fallback, empty exit-1 rule, `_REAL_ERROR` focus, and raw `visible_lines` context unchanged. No `message_segments.py` change.
+
 ## [0.5.36] - unreleased
 
 Boundary refactor, Phase 3: `scripts/helper/` is an acyclic package DAG with a swappable source-graph producer.

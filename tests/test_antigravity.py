@@ -374,5 +374,168 @@ class AntigravityTests(unittest.TestCase):
             self.assertTrue(any(r.get("selected") for r in sh.json()["results"]))
 
 
+    def test_command_evidence_spawn_exit_alias_and_window(self):
+        spawn = ("Created At: 2026-11-25T06:00:05-08:00\nCompleted At: 2026-11-25T06:00:06-08:00\n"
+                 "Command failed to run: fork/exec /bin/sh: resource temporarily unavailable\n")
+        self.assertEqual(antigravity.command_evidence(spawn), (None, True))
+        self.assertIsNone(antigravity.extract_exit_code(spawn))
+        self.assertEqual(antigravity.command_result((None, True), "DONE"), (None, "failed"))
+        # Explicit ERROR status still failed; spawn flag dominates any code.
+        self.assertEqual(antigravity.command_result((None, True), "failed"), (None, "failed"))
+        # Real codes with preamble.
+        ok = "Created At: 2026-11-25T06:00:05-08:00\nCommand exited with code 0.\n\nCommand output:\nbig"
+        self.assertEqual(antigravity.command_evidence(ok), (0, False))
+        self.assertEqual(antigravity.extract_exit_code(ok), 0)
+        self.assertEqual(antigravity.command_result((0, False), "DONE"), (0, "succeeded"))
+        fail = "Command exited with code 1.\n\nCommand output:\noops"
+        self.assertEqual(antigravity.command_evidence(fail), (1, False))
+        self.assertEqual(antigravity.command_result((1, False), "DONE"), (1, "failed"))
+        self.assertEqual(antigravity.command_result(1, "DONE"), (1, "failed"))
+        self.assertEqual(antigravity.command_result(None, "DONE"), (None, "unknown"))
+        # Background work without a code stays unknown.
+        bg = "Command running in background as task t1."
+        self.assertEqual(antigravity.command_evidence(bg), (None, False))
+        self.assertEqual(antigravity.command_result((None, False), "DONE"), (None, "unknown"))
+        # Stdout lookalike after Command output: is never evidence.
+        look = ("Command exited with code 0.\n\nCommand output:\n"
+                "Command failed to run: fork/exec fake\n")
+        self.assertEqual(antigravity.command_evidence(look), (0, False))
+        orphan = "Command failed to run: fork/exec fake\n\nCommand output:\nlate"
+        # Spawn before the marker is evidence even without timestamps.
+        self.assertEqual(antigravity.command_evidence(orphan), (None, True))
+        after = "Command output:\nCommand failed to run: fork/exec fake\n"
+        self.assertEqual(antigravity.command_evidence(after), (None, False))
+        # 15-line window: code on line 16 is out of scope.
+        late = "".join("\n" for _ in range(15)) + "Command exited with code 3.\n"
+        self.assertEqual(antigravity.command_evidence(late), (None, False))
+        # Strict vs lenient: non-ISO preamble is not stripped or skipped as timestamp.
+        self.assertEqual(antigravity.strip_timestamp_preamble("Created At: foo\nbar"),
+                         "Created At: foo\nbar")
+        iso = "Created At: 2026-11-25T06:00:05-08:00\n\nCompleted At: 2026-11-25T06:00:06-08:00\n\nboom"
+        self.assertEqual(antigravity.strip_timestamp_preamble(iso), "boom")
+        # Timestamp-looking body lines survive: strip stops at substantive output.
+        body = "Command output:\nCreated At: 2026-11-25T06:00:05-08:00"
+        self.assertEqual(antigravity.strip_timestamp_preamble(body), body)
+
+    def test_read_view_eof_trailer_and_strict_bounds(self):
+        # Exact EOF trailer: complete with hash-exact content, no trailing newline.
+        eof = "Showing lines 1-2 of 2\n1: a\n2: b\n(no newline at end of file)"
+        view = read_view("antigravity", {}, eof, {})
+        self.assertIsNotNone(view)
+        self.assertEqual((view["start_line"], view["line_count"], view["total_lines"],
+                          view["completeness"]), (1, 2, 2, "complete"))
+        self.assertEqual(view["content"], "a\nb")
+        # Formatter blank separator before the trailer is also accepted.
+        eof_sep = "Showing lines 1-2 of 2\n1: a\n2: b\n\n(no newline at end of file)\n"
+        view = read_view("antigravity", {}, eof_sep, {})
+        self.assertIsNotNone(view)
+        self.assertEqual((view["content"], view["completeness"]), ("a\nb", "complete"))
+        # A numbered line containing the same words is content, not a trailer.
+        literal = "Showing lines 1-3 of 3\n1: a\n2: b\n3: (no newline at end of file)"
+        view = read_view("antigravity", {}, literal, {})
+        self.assertIsNotNone(view)
+        self.assertEqual(view["content"], "a\nb\n(no newline at end of file)")
+        self.assertEqual(view["completeness"], "complete")
+        # Malformed interior numbering is never complete.
+        self.assertIsNone(read_view("antigravity", {}, "Showing lines 1-2 of 2\n1: a\n3: c", {}))
+        self.assertIsNone(read_view("antigravity", {}, "Showing lines 1-3 of 3\n1: a\n2: b\n5: e", {}))
+        # Strict extent bounds.
+        self.assertIsNone(read_view("antigravity", {}, "Showing lines 0-2 of 2\n0: a\n1: b\n2: c", {}))
+        self.assertIsNone(read_view("antigravity", {}, "Showing lines 1-5 of 3\n1: a\n2: b\n3: c\n4: d\n5: e", {}))
+        self.assertIsNone(read_view("antigravity", {}, "Showing lines 2-1 of 3\n", {}))
+        # ByteOffset never yields complete; unranged partial is truncated.
+        ranged = read_view("antigravity", {}, "Showing lines 1-2 of 2\n1: a\n2: b",
+                           {"ByteOffset": 10})
+        self.assertEqual(ranged["completeness"], "range")
+        partial = read_view("antigravity", {}, "Showing lines 1-2 of 10\n1: a\n2: b", {})
+        self.assertEqual(partial["completeness"], "truncated")
+
+    def test_spawn_pairs_failed_null_and_excerpts_strip_display_only(self):
+        from helper.ops import investigate as inv
+        from helper.ops import signals as sig
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "spawn.jsonl"
+            rows = [
+                {"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE",
+                 "created_at": "2026-11-25T14:00:00Z", "content": "<USER_REQUEST>Run it</USER_REQUEST>"},
+                {"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+                 "created_at": "2026-11-25T14:00:01Z", "tool_calls": [
+                     {"name": "run_command", "args": {"CommandLine": "missing-bin --x"}}]},
+                {"step_index": 2, "source": "MODEL", "type": "GENERIC", "status": "DONE",
+                 "created_at": "2026-11-25T14:00:02Z", "content": (
+                     "Created At: 2026-11-25T06:00:05-08:00\nCompleted At: 2026-11-25T06:00:06-08:00\n"
+                     "Command failed to run: fork/exec missing-bin: no such file\n")},
+                {"step_index": 3, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+                 "created_at": "2026-11-25T14:00:03Z", "tool_calls": [
+                     {"name": "run_command", "args": {"CommandLine": "sleep 60"}}]},
+                {"step_index": 4, "source": "MODEL", "type": "GENERIC", "status": "DONE",
+                 "created_at": "2026-11-25T14:00:04Z", "content": "Command running in background as task t1."},
+            ]
+            path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+            scope = new_scope()
+            recording = scan_file(path, ScanOptions(harness="auto", max_text_bytes=128), scope)
+        calls = [e for e in recording["events"] if e["kind"] == "tool_call"]
+        self.assertEqual(len(calls), 2)
+        self.assertEqual((calls[0]["outcome"], calls[0].get("exit_code")), ("failed", None))
+        self.assertNotIn("exit_code", calls[0])
+        self.assertEqual(calls[1]["outcome"], "unknown")
+        self.assertFalse(any(k.startswith("_ag_") for e in recording["events"] for k in e))
+        # Operations row carries NULL code for the spawn failure.
+        cache = RecordCache()
+        ops, _ = operation_facts.operations([recording], cache)
+        cmds = [o for o in ops if o.get("action") == "command"]
+        self.assertEqual(len(cmds), 2)
+        self.assertEqual((cmds[0]["outcome"], cmds[0]["exit_code"]), ("failed", None))
+        self.assertEqual(cmds[1]["outcome"], "unknown")
+        # Excerpt strips the preamble at the display boundary; raw stays intact.
+        raw = ("Created At: 2026-11-25T06:00:05-08:00\nCompleted At: 2026-11-25T06:00:06-08:00\n"
+               "Command failed to run: fork/exec missing-bin: no such file\n")
+        stripped = antigravity.strip_timestamp_preamble(raw)
+        self.assertTrue(stripped.startswith("Command failed to run:"))
+        self.assertNotIn("Created At", ms.visible(stripped))
+        self.assertIn("Created At", raw)
+        by_ref = {inv._key(e["ref"]): e for e in recording["events"]}
+        # signals.failed_exchanges shows the diagnostic, not the timestamps.
+        demo_op = dict(cmds[0], result_ref=cmds[0]["result_ref"])
+        rec_id = recording["events"][0]["recording_id"]
+        srows, _ = sig.failed_exchanges([demo_op], {rec_id: recording}, by_ref)
+        self.assertTrue(srows)
+        self.assertIn("Command failed to run", srows[0]["excerpt"])
+        self.assertNotIn("Created At", srows[0]["excerpt"])
+        # investigate focuses the same diagnostic; context keeps the raw payload.
+        excerpt = inv._failure_excerpt(ms.visible(stripped))
+        self.assertIn("Command failed to run", excerpt)
+
+    def test_shape_deletion_anchors_and_argument_only_guard(self):
+        block, changed, added, removed = edit_hunks.shape(["-old", " keep"])
+        self.assertEqual((block, added, removed), (["keep"], 0, 1))
+        self.assertEqual(changed, [0])
+        block_f, changed_f, _, _ = edit_hunks.shape(["-old", " keep"], deletion_anchors=False)
+        self.assertEqual(block_f, ["keep"])
+        self.assertEqual(changed_f, [])
+        trailing_t = edit_hunks.shape([" keep", "-old"])
+        self.assertEqual(trailing_t[1], [0])
+        trailing_f = edit_hunks.shape([" keep", "-old"], deletion_anchors=False)
+        self.assertEqual(trailing_f[1], [])
+        # Argument-only Antigravity edit never reconstructs from a complete-read base.
+        op = {"association_key": "op:0", "operation_id": "op", "recording_id": "r", "session": "s",
+              "harness": "antigravity", "lane": None, "order": 1, "timestamp": None, "tool": "edit_file",
+              "action": "file_edit", "call_ref": {"offset": 1, "item": 0},
+              "result_ref": {"offset": 1, "item": 0}}
+        self.assertEqual(file_observations._edit(
+            op, "app.py", [{"harness": "antigravity", "kind": "tool_call", "tool": "edit_file",
+                            "operation": "file_edit", "payload_pointer": "/tool_calls/0/args",
+                            "ref": {"offset": 1, "item": 0}}],
+            _StubCache(), "line one\nline two\n")["kind"],
+            "native_patch")
+
+
+class _StubCache:
+    def get(self, ref):
+        return {"tool_calls": [{"name": "edit_file",
+                                "args": {"Path": "/work/app.py", "Target": "a\n",
+                                         "Replacement": "b\n"}}]}
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -14,6 +14,7 @@ from . import commit_rank, evidence_candidates
 from ..core.budget import check
 from ..core.util import canonical_path, digest
 from ..core.options import ScanOptions
+from ..ingest.antigravity import strip_timestamp_preamble as _strip_ag_preamble
 from ..ingest.projection import human
 from ..ingest.reader import scan_file
 from ..ingest.records import new_scope
@@ -451,7 +452,10 @@ class Packet:
             if event is None:
                 continue
             result = by_ref.get(_key(op.get("result_ref")))
-            detail = message_segments.visible(result.get("text") if result else "")
+            raw_text = result.get("text") if result else ""
+            if op.get("harness") == "antigravity" or (event is not None and event.get("harness") == "antigravity"):
+                raw_text = _strip_ag_preamble(raw_text)
+            detail = message_segments.visible(raw_text)
             if not detail and op.get("exit_code") == 1:
                 self.suppress("empty_nonzero_exit")  # grep/diff style "no match", not a failure lead
                 continue

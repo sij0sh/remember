@@ -18,6 +18,7 @@ from ..facts.episode_links import episode_for, path_tokens
 from ..facts.file_observations import read_pairs
 from .investigate import _key, locator, noise
 from ..facts.message_segments import prose, visible
+from ..ingest.antigravity import strip_timestamp_preamble as _strip_ag_preamble
 from ..ingest.profiles import PROFILES
 from ..ingest.projection import human
 from ..ingest.reader import message_graph
@@ -74,7 +75,10 @@ def failed_exchanges(ops, files, by_ref):
             if op.get("outcome") != "failed":
                 continue
             result = by_ref.get(_key(op.get("result_ref")))
-            detail = visible(result.get("text") if result else "")
+            raw_text = result.get("text") if result else ""
+            if op.get("harness") == "antigravity":
+                raw_text = _strip_ag_preamble(raw_text)
+            detail = visible(raw_text)
             if not detail and op.get("exit_code") == 1:
                 skipped += 1  # grep/diff style "no match" (investigate rule)
                 continue
