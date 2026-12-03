@@ -115,8 +115,14 @@ def _whole(content, sign):
            [(1, len(lines), 0, 0, [sign + text for text in lines])]
 
 
-def shape(lines):
-    """(new-side block, changed indexes into it, added, removed) for one hunk's lines."""
+def shape(lines, deletion_anchors=True):
+    """(new-side block, changed indexes into it, added, removed) for one hunk's lines.
+
+    When ``deletion_anchors`` is True (default) a pending deletion marks its
+    neighbor -- a deletion lands just before the next kept line, and a trailing
+    pending deletion marks the last line. When False, deletion-only anchors are
+    suppressed: no ``changed`` entry comes purely from a pending deletion.
+    """
     block, changed, added, removed, pending = [], [], 0, 0, False
     for line in lines:
         tag, body = (line[:1] or " "), line[1:]
@@ -128,11 +134,11 @@ def shape(lines):
         if tag == "+":
             added += 1
             changed.append(len(block))
-        elif pending:
+        elif pending and deletion_anchors:
             changed.append(len(block))  # a deletion lands just before this line
         pending = False
         block.append(body)
-    if pending and block:
+    if pending and block and deletion_anchors:
         changed.append(len(block) - 1)
     return block, sorted(set(changed)), added, removed
 
@@ -402,7 +408,7 @@ def derive(recordings, cache, repository):
             if why:
                 coverage["at_edit_unavailable"][why] = coverage["at_edit_unavailable"].get(why, 0) + 1
             for index, (old_start, old_lines, new_start, new_lines, lines) in enumerate(recorded):
-                block, changed, added, removed = shape(lines)
+                block, changed, added, removed = shape(lines, deletion_anchors=True)
                 recorded_changed = [new_start + i if block else max(new_start, 1) for i in (changed or [0])]
                 state, offset = anchor(block, new_start, current) if current is not None else (unavailable, None)
                 live = [offset + 1 + i for i in changed] if offset is not None else None

@@ -343,9 +343,9 @@ def scan_file(path, options, scope, ranges=None):
                 payload_ptr = ptr + rule.get("content", "/content")
                 text = content_text(pointer(record, payload_ptr))
                 if profile["harness"] == "antigravity":
-                    raw_code = antigravity.extract_exit_code(text)
-                    if raw_code is not None:
-                        kwargs["_ag_exit_code"] = raw_code
+                    # Stash tuple evidence on the unclipped text before any
+                    # budget clipping; link()/orphan paths must pop it.
+                    kwargs["_ag_evidence"] = antigravity.command_evidence(text)
             if kind in ("command", "file_read", "file_edit"):
                 if kind == "command":
                     text = kwargs.get("command", "")
@@ -615,12 +615,25 @@ def scan_file(path, options, scope, ranges=None):
 
     def link(call, result):
         if profile and profile["harness"] == "antigravity" and call.get("operation") == "command":
-            code, outcome = antigravity.command_result(result.pop("_ag_exit_code", None), result.get("outcome"))
+            evidence = result.pop("_ag_evidence", None)
+            # Drain any legacy split keys so nothing internal leaks onto events.
+            legacy_code = result.pop("_ag_exit_code", None)
+            legacy_spawn = result.pop("_ag_spawn_failed", None)
+            if evidence is None:
+                if legacy_code is not None or legacy_spawn:
+                    evidence = (legacy_code, bool(legacy_spawn))
+                else:
+                    evidence = (None, False)
+            code, outcome = antigravity.command_result(evidence, result.get("outcome"))
             result["outcome"] = outcome
             if code is not None:
                 result["exit_code"] = code
+            else:
+                result.pop("exit_code", None)
         else:
+            result.pop("_ag_evidence", None)
             result.pop("_ag_exit_code", None)
+            result.pop("_ag_spawn_failed", None)
         call["result_ref"] = result["ref"]
         call["outcome"] = result["outcome"]
         if "exit_code" in result:
@@ -645,7 +658,9 @@ def scan_file(path, options, scope, ranges=None):
                 if pending and pending[0]["order"] <= e["order"]:
                     link(pending.pop(0), e)
                 else:
+                    e.pop("_ag_evidence", None)
                     e.pop("_ag_exit_code", None)
+                    e.pop("_ag_spawn_failed", None)
                     scope["unpaired_results"] += 1
             elif e["kind"] in ("user_message", "assistant_message", "reasoning", "gap") and e["byte_offset"] != batch_offset:
                 pending, batch_offset, batch_tail = [], None, None
@@ -658,12 +673,16 @@ def scan_file(path, options, scope, ranges=None):
                 call = candidates[0]
                 if "result_ref" in call or (e.get("external_parent_id") and call.get("external_message_id")
                                             and not recorded_under(e, call["external_message_id"])):
+                    e.pop("_ag_evidence", None)
                     e.pop("_ag_exit_code", None)
+                    e.pop("_ag_spawn_failed", None)
                     scope["unpaired_results"] += 1
                     continue
                 link(call, e)
             else:
+                e.pop("_ag_evidence", None)
                 e.pop("_ag_exit_code", None)
+                e.pop("_ag_spawn_failed", None)
                 scope["unpaired_results"] += 1
     scope["calls_without_result"] += sum(e["kind"] == "tool_call" and "result_ref" not in e for e in events)
     return {"file": str(Path(path).absolute()), "session": sid, "parent_session": parent_session, "root": root,

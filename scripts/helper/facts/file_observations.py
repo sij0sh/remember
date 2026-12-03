@@ -107,6 +107,10 @@ def _edit(op, path, events, cache, base):
             continue
         change, source, hunks, original, after, truncated = found
         whole = op.get("tool") in ("Write", "write") or change in ("add", "write")
+        if (source == "antigravity_edit_arguments" and original is None and not truncated and not whole
+                and change != "append"):
+            # Argument-only Antigravity edit: never replay from a complete-read base.
+            return {**_base(op, path, "native_patch"), "completeness": "patch", "adapter": source}
         if not truncated and not whole and change != "append" and not isinstance(original, str) and isinstance(base, str):
             # Recorded pre-edit file (Claude originalFile) or an earlier complete observation.
             after = edit_hunks.replay(base, hunks)
