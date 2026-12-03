@@ -267,11 +267,16 @@ class Store:
     def build(self, source):
         raise NotImplementedError
 
+    def workspace(self, root):
+        """Cache workspace key; providers other than the built-in keep separate workspaces so
+        side-by-side runs never supersede each other's snapshots."""
+        return root
+
     def __init__(self, root, cache=None):
         self.root = str(Path(root).expanduser().resolve())
         base = Path(cache).expanduser() if cache else cache_home()/"remember"
         # Case-insensitive Windows paths name one workspace however they are spelled.
-        self.path = base.resolve() / digest(os.path.normcase(self.root))
+        self.path = base.resolve() / digest(self.workspace(os.path.normcase(self.root)))
         # Cache inside the input tree would contaminate future captures.
         if Path(self.root) == self.path or Path(self.root) in self.path.parents:
             raise ValueError("Use a cache directory outside the repository")

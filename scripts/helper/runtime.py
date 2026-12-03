@@ -144,7 +144,7 @@ class Runtime:
     def __init__(self, request):
         self.request = request
         self.args = request.args
-        self.store = resolve_provider(self.args.repo, self.args.cache)
+        self.store = resolve_provider(self.args.repo, self.args.cache, getattr(self.args, 'graph_cmd', None))
 
     def base_argv(self):
         argv = list(self.request.argv)
@@ -848,7 +848,7 @@ def run_runtime(args, argv, expected):
 
 
 def run_graph(args, argv, expected):
-    store = resolve_provider(args.repo, args.cache)
+    store = resolve_provider(args.repo, args.cache, getattr(args, 'graph_cmd', None))
     doc = graph_cli.show(store, args) if args.action == "show" else graph_cli.locate(args, store)
     if 'text' in doc:
         sys.stdout.write(doc['text'])
